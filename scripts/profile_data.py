@@ -1,14 +1,17 @@
 """Discovery: profile the raw CSVs to surface data-quality issues before writing the spec.
 
-Usage: python3 scripts/profile_data.py [data_dir]
+Usage: python3 scripts/profile_data.py [data_dir] [--export golden.json]
 """
+import json
 import sys
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
-data = Path(sys.argv[1] if len(sys.argv) > 1 else "data")
+args = sys.argv[1:]
+export_path = Path(args[args.index("--export") + 1]) if "--export" in args else None
+data = Path(args[0] if args and args[0] != "--export" else "data")
 calls = pd.read_csv(data / "calls.csv", dtype=str, keep_default_na=False)
 campaigns = pd.read_csv(data / "campaigns.csv", dtype=str, keep_default_na=False)
 locations = pd.read_csv(data / "locations.csv", dtype=str, keep_default_na=False)
@@ -321,3 +324,47 @@ check("F2 raw vs deduped booked/revenue",
 print(f"\n{len(failures)} failed" if failures else "\nAll AC checks passed")
 if failures:
     sys.exit(1)
+
+# =============================================================================
+# GOLDEN EXPORT (consumed by the Java GoldenGridTest). Computed here from the raw
+# CSVs with pandas, independently of the app code. Deterministic output.
+# =============================================================================
+OUTCOME_KEYS = ["booked", "qualified_lead", "not_qualified", "missed", "voicemail", "pending"]
+
+
+def outcome_counts(df):
+    oc = df.outcome.replace("", "pending").value_counts().to_dict()
+    return {k: int(oc.get(k, 0)) for k in OUTCOME_KEYS}
+
+
+def money(df):
+    return f"{df.rev.sum():.2f}"
+
+
+def export_golden(path):
+    first = calls.updated_at_ts.min()
+    grid_times = list(pd.date_range(first, FINAL, freq="6h"))
+    if grid_times[-1] != FINAL:
+        grid_times.append(FINAL)
+    iso = lambda t: t.strftime("%Y-%m-%dT%H:%M:%SZ")
+    grid = []
+    for t in grid_times:
+        cs = current_state(t)
+        grid.append({"asOf": iso(t), "calls": len(cs), "outcomes": outcome_counts(cs), "revenue": money(cs)})
+    sample_times = ["2026-09-08T12:00:00Z", "2026-09-15T00:00:00Z", "2026-10-01T06:00:00Z",
+                    "2026-10-11T00:00:00Z", iso(FINAL)]
+    samples = []
+    for st in sample_times:
+        cs = current_state(pd.Timestamp(st))
+        chans = {ch: {"calls": len(g), "outcomes": outcome_counts(g)} for ch, g in cs.groupby("marketing_channel")}
+        camps = {(cid if cid else "unattributed"): {"calls": len(g), "outcomes": outcome_counts(g)}
+                 for cid, g in cs.groupby("campaign_id")}
+        samples.append({"asOf": st, "channels": chans, "campaigns": camps})
+    out = {"clock": {"min": iso(first), "max": iso(FINAL)}, "grid": grid, "samples": samples}
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(out, indent=1, sort_keys=True) + "\n")
+    print(f"golden: {len(grid)} grid points, {len(samples)} samples -> {path}")
+
+
+if export_path is not None:
+    export_golden(export_path)

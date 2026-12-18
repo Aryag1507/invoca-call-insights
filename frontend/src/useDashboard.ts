@@ -1,17 +1,44 @@
 import { useEffect, useState } from "react";
-import { fetchDashboard, type Dashboard } from "./api";
+import { fetchDashboard, fetchMeta, type Dashboard, type Meta } from "./api";
 
-export function useDashboard() {
-  const [data, setData] = useState<Dashboard | null>(null);
+export function useMeta() {
+  const [meta, setMeta] = useState<Meta | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
-    fetchDashboard(controller.signal).then(setData, (e: unknown) => {
+    fetchMeta(controller.signal).then(setMeta, (e: unknown) => {
       if (!controller.signal.aborted) setError(e instanceof Error ? e.message : String(e));
     });
     return () => controller.abort();
   }, []);
 
-  return { data, error };
+  return { meta, error };
+}
+
+/**
+ * Fetches the dashboard for one clock instant. Latest request wins, and the previous result stays on screen while
+ * the next one loads. `reload` refetches the same instant (used to retry after a failure).
+ */
+export function useDashboard(asOf: string) {
+  const [data, setData] = useState<Dashboard | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [nonce, setNonce] = useState(0);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setError(null);
+    fetchDashboard(asOf, controller.signal).then(
+      (d) => {
+        if (controller.signal.aborted) return;
+        setData(d);
+      },
+      (e: unknown) => {
+        if (!controller.signal.aborted) setError(e instanceof Error ? e.message : String(e));
+      },
+    );
+    return () => controller.abort();
+  }, [asOf, nonce]);
+
+  return { data, error, reload: () => setNonce((n) => n + 1) };
 }

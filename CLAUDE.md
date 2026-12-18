@@ -8,6 +8,7 @@ Call Insights Dashboard (Invoca take-home). Design lives elsewhere: `SPEC.md` = 
 - Smallest diff that does the job. No features beyond SPEC, no abstractions for a single use, no TODOs left in code.
 - Be honest about status: if a test fails, a check was skipped or something is unverified, say so with the output.
 - Explain each milestone in plain language: what changed, why, what you'd question about it.
+- Document as you write: Javadoc on every Java class and public method, TSDoc on every React component, hook and pure module. Say what it is, which BR/AC it implements, and the non-obvious why. No line-by-line narration. A documentation-only backfill goes in its own commit, separate from behaviour changes.
 
 ## Read first
 - Work on ONE milestone at a time, in PLAN section 6 order. Say which one you're on.
@@ -28,7 +29,7 @@ Call Insights Dashboard (Invoca take-home). Design lives elsewhere: `SPEC.md` = 
 2. Implement the smallest change that passes.
 3. Run every command above and report the real output.
 4. Run the app, look at it, take a screenshot. Passing tests are not "done".
-5. Update the REQ to test map status, then stop for the human to read the diff.
+5. Stop for the human to read the diff.
 
 ## Hard rules
 - Numbers come from scripts and tests, never from memory. Quote command output.

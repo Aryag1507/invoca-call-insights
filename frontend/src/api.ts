@@ -21,8 +21,18 @@ export interface Dashboard {
   channels: ChannelRow[];
 }
 
-export async function fetchDashboard(signal: AbortSignal): Promise<Dashboard> {
-  const res = await fetch("/api/dashboard", { signal });
+export interface Meta {
+  clock: { min: string; max: string; default: string };
+}
+
+export async function fetchMeta(signal: AbortSignal): Promise<Meta> {
+  const res = await fetch("/api/meta", { signal });
+  if (!res.ok) throw new Error(`Meta request failed (${res.status})`);
+  return res.json();
+}
+
+export async function fetchDashboard(asOf: string, signal: AbortSignal): Promise<Dashboard> {
+  const res = await fetch(`/api/dashboard?asOf=${encodeURIComponent(asOf)}`, { signal });
   if (!res.ok) throw new Error(`Dashboard request failed (${res.status})`);
   return res.json();
 }

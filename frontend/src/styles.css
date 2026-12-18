@@ -2,7 +2,6 @@
 main { max-width: 1100px; margin: 0 auto; padding: 24px; }
 h1 { margin: 0 0 4px; }
 h2 { margin: 32px 0 12px; font-size: 1.1rem; }
-.asof { margin: 0 0 20px; color: #6b7280; font-size: 0.9rem; }
 .kpis { display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px; }
 .kpi { background: #fff; border: 1px solid #e5e7eb; border-radius: 8px; padding: 16px; }
 .kpi-value { font-size: 1.7rem; font-weight: 600; }
@@ -11,3 +10,10 @@ h2 { margin: 32px 0 12px; font-size: 1.1rem; }
 table { width: 100%; border-collapse: collapse; background: #fff; border: 1px solid #e5e7eb; }
 th, td { padding: 8px 12px; border-bottom: 1px solid #e5e7eb; text-align: left; }
 th.num, td.num { text-align: right; font-variant-numeric: tabular-nums; }
+.clock { background: #fff; border: 1px solid #e5e7eb; border-radius: 8px; padding: 12px 16px; margin: 12px 0 20px; }
+.clock-row { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; margin: 6px 0; }
+.clock-now { margin-left: auto; font-variant-numeric: tabular-nums; }
+.scrubber { width: 100%; margin: 8px 0; }
+.clock-error { color: #b91c1c; font-size: 0.9rem; }
+button { padding: 4px 14px; }
+.stale { color: #92400e; background: #fef3c7; border: 1px solid #fcd34d; border-radius: 6px; padding: 6px 12px; }

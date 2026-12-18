@@ -24,9 +24,9 @@ Repo layout: `backend/` (single Maven module), `frontend/`, `data/` (never modif
 - **SQL vs Java.** SQL does dedup + filtering and returns the matching current-state rows (at most 5,000). Java `metrics` does counting, rates, spend, bucketing and maturity. One filter path feeds every panel (AC-05.2). Scaling (SQL aggregation, Postgres) goes in the decision summary.
 - **Types.** Money is `BigDecimal`. Counts are ints, rates are unrounded doubles, the UI formats. Cost per booking is rounded HALF_UP to 2 dp server-side. `asOf`, `from`, `to` are bound as `Instant`/`OffsetDateTime`, and `user.timezone=UTC` is set in tests and at app start.
 
-**Loader and validator.** commons-csv in an `ApplicationRunner`; `app.data-dir` defaults to `../data` (Maven runs from `backend/`). CSVs are opened read-only. `DataValidator` runs the REQ-12 checks and returns `Map<check, violationCount>`; counts are logged (WARN if > 0) and startup is not blocked. Check definitions:
+**Loader and validator.** commons-csv, loaded in `afterPropertiesSet` of the loader bean so every row is in before the web server accepts a request (an `ApplicationRunner` runs after the server is up and served partial data); an empty `calls.csv` aborts startup; `app.data-dir` defaults to `../data` (Maven runs from `backend/`). CSVs are opened read-only. `DataValidator` runs the REQ-12 checks and returns `Map<check, violationCount>`; counts are logged (WARN if > 0) and startup is not blocked. Check definitions:
 - *fixed fields* never differ across versions of a call: `started_at, ended_at, duration_seconds, caller_number_hash, tracking_number, campaign_id, marketing_channel, location_id, answered, agent_id`.
-- *no regression* across versions ordered by `(updated_at, row_seq)`: a non-empty outcome never becomes empty or different, revenue never disappears or changes amount, `updated_at` never decreases.
+- *no regression* across versions ordered by `(updated_at, row_seq)`: a non-empty outcome never becomes empty or different, revenue never disappears or changes amount. (An "`updated_at` never decreases" clause was dropped: ordering by `updated_at` makes it impossible to fail.) Violations are counted per call for `fixed_fields`, per adjacent version pair for `no_regression`, and per row for the rest.
 - `answered=false` implies outcome in (`missed`, `voicemail`); `answered=true` implies a non-empty `agent_id`; revenue only on `booked`; `duration_seconds = ended_at - started_at`; every `campaign_id` (when non-empty) and `location_id` resolves; `marketing_channel` equals the campaign's channel.
 
 **Frontend.** One page, no router, no state library. `useDashboard(params)` fetches with AbortController (latest request wins). `useClock` holds `asOf`, `playing`, `speed`. Components: ClockBar (play/pause, speed, scrubber, typed ISO input), FilterBar (range presets, channel, campaign, outcome), KpiStrip, ChannelOutcomes (stacked bar plus table: counts/% toggle, sort, expandable campaign rows with efficiency columns), VolumeChart, ActivityFeed, MaturityNote. Charts follow the dataviz skill.
@@ -149,8 +149,6 @@ Test names are for the `A`, `U`, `G`, `V` layers; `M` = manual checklist item.
 | 13.1 | M7 | M fresh clone in `/tmp`, follow the README |
 | 13.2 | M7 | M scan history and tree for the brief and secret patterns; `.gitignore` review |
 | 13.3 | M7 | M README sections present |
-
-**Status.** M1 done (2026-12-18): AC-01.1, 01.2, 02.1, 02.2, 04.1 pass as `M1AcceptanceTest` (A); `kpis.bookedCount` added so the strip shows 24.1% (1,204) per AC-04.1; event flags checked in `EventFlagsTest` (5,411 rows kept, 5,000 first versions, 311 resolution versions, first version chosen by `updated_at` not file order via `c_002078`). V: `format.test.ts` and `render.test.tsx` (KPI strip and channel table text, "Booked revenue" label, n/a). Not started: golden grid, validator, V tests for later ACs.
 
 REQ coverage: REQ-01 M1/M2; 02 M1/M3; 03 M3; 04 M1/M2/M4; 05 M4; 06 M4; 07 M5; 08 M2; 09 M3; 10 M6; 11 M6; 12 M2; 13 M7.
 
