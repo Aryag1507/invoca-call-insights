@@ -6,3 +6,7 @@ node_modules/
 __pycache__/
 .venv/
 .DS_Store
+target/
+dist/
+.idea/
+docs/workflow.svg

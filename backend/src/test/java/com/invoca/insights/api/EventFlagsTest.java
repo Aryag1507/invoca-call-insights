@@ -1,0 +1,41 @@
+package com.invoca.insights.api;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.JdbcTemplate;
+
+@SpringBootTest
+class EventFlagsTest {
+
+    @Autowired JdbcTemplate jdbc;
+
+    @Test
+    void everyRowIsKeptAndEachCallHasOneFirstVersion() {
+        assertEquals(5411, jdbc.queryForObject("SELECT COUNT(*) FROM call_versions", Integer.class));
+        assertEquals(5000, jdbc.queryForObject("SELECT COUNT(*) FROM call_versions WHERE is_first_version", Integer.class));
+    }
+
+    @Test
+    void resolutionFlagMarks311CallsAndOnlyOnePerCall() {
+        assertEquals(311, jdbc.queryForObject("SELECT COUNT(*) FROM call_versions WHERE is_resolution_version", Integer.class));
+        assertEquals(311, jdbc.queryForObject(
+                "SELECT COUNT(DISTINCT call_id) FROM call_versions WHERE is_resolution_version", Integer.class));
+    }
+
+    @Test
+    void firstVersionIsChosenByUpdatedAtNotFilePosition() {
+        // c_002078: the file row with the earlier updated_at (22:30:44Z) comes AFTER the later one (00:02:44Z).
+        assertEquals(216, jdbc.queryForObject(
+                "SELECT row_seq FROM call_versions WHERE call_id = 'c_002078' AND is_first_version", Integer.class));
+    }
+
+    @Test
+    void c000021ResolvesAtItsBookedVersion() {
+        assertEquals("2026-10-10T18:55:34Z", jdbc.queryForObject(
+                "SELECT FORMATDATETIME(updated_at AT TIME ZONE 'UTC', 'yyyy-MM-dd''T''HH:mm:ss''Z''') FROM call_versions "
+                        + "WHERE call_id = 'c_000021' AND is_resolution_version", String.class));
+    }
+}

@@ -46,7 +46,7 @@ Repo layout: `backend/` (single Maven module), `frontend/`, `data/` (never modif
 **`GET /api/dashboard`** params: `asOf` (default `clock.max`); `from` (inclusive) and `to` (exclusive), both `started_at` instants, **absent = unbounded (all time)**; repeatable `channel`, `campaign` (id or `unattributed`), `outcome` (booked, qualified_lead, not_qualified, missed, voicemail, pending); `granularity` = `hour|day` (default `hour`); `feedLimit` (default 50, max 200).
 ```
 { asOf, range:{from,to}, maturing,
-  kpis:{calls, answerRate, bookedRate, qualifiedOrBetterRate, bookedRevenue},
+  kpis:{calls, bookedCount, answerRate, bookedRate, qualifiedOrBetterRate, bookedRevenue},
   channels:[{channel, calls, outcomes:{booked,qualified_lead,not_qualified,missed,voicemail,pending},
              bookedRate, qualifiedOrBetterRate, bookedRevenue, spend, costPerBooking, roas,
              campaigns:[{campaignId|null, name, ...same fields}]}],
@@ -149,6 +149,8 @@ Test names are for the `A`, `U`, `G`, `V` layers; `M` = manual checklist item.
 | 13.1 | M7 | M fresh clone in `/tmp`, follow the README |
 | 13.2 | M7 | M scan history and tree for the brief and secret patterns; `.gitignore` review |
 | 13.3 | M7 | M README sections present |
+
+**Status.** M1 done (2026-12-18): AC-01.1, 01.2, 02.1, 02.2, 04.1 pass as `M1AcceptanceTest` (A); `kpis.bookedCount` added so the strip shows 24.1% (1,204) per AC-04.1; event flags checked in `EventFlagsTest` (5,411 rows kept, 5,000 first versions, 311 resolution versions, first version chosen by `updated_at` not file order via `c_002078`). V: `format.test.ts` and `render.test.tsx` (KPI strip and channel table text, "Booked revenue" label, n/a). Not started: golden grid, validator, V tests for later ACs.
 
 REQ coverage: REQ-01 M1/M2; 02 M1/M3; 03 M3; 04 M1/M2/M4; 05 M4; 06 M4; 07 M5; 08 M2; 09 M3; 10 M6; 11 M6; 12 M2; 13 M7.
 
