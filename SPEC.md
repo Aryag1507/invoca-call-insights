@@ -1,6 +1,6 @@
 # SPEC: Call Insights Dashboard
 
-Status: **Gate 1: approved with edits (2026-12-18).** Scope of this document: *what* we build and *how we know it's right*. Architecture and API live in `PLAN.md`; the decision log lives in `DECISIONS.md`.
+Status: **approved (2026-12-18).** Scope of this document: *what* we build and *how we know it's right*. Architecture and API live in `PLAN.md`; the decision log lives in `DECISIONS.md`.
 
 Inputs: the assignment brief (not published), `data/*.csv` (unmodified), `scripts/profile_data.py`. All numbers below were computed from the CSVs, not estimated.
 
@@ -56,7 +56,7 @@ Span: `started_at` 2026-09-01T00:39:12Z to 2026-10-30T02:22:51Z; `updated_at` ma
 |---|---|---|
 | F1 | `calls.csv` is an **append-only event log** | 396 call_ids have 2 or 3 rows, which is 411 extra rows (+8.2%). Only `outcome`, `revenue_usd`, `updated_at` ever differ between versions. |
 | F2 | Raw counting inflates metrics | Raw: 1,222 booked, $438,616. Deduped: 1,204 booked, $432,894. |
-| F3 | Outcomes and revenue arrive late | Empty outcome resolves up to ~72h after start (median ~42h). Revenue only goes empty to a value. No resolved outcome ever reverts or changes. |
+| F3 | Outcomes and revenue arrive late | Pending outcomes resolve 24h to 72h after the call starts (median ~48h). Revenue only goes empty to a value. No resolved outcome ever reverts or changes. |
 | F4 | 41 calls (0.8%) are answered but **never resolved** | Spread across all weeks; oldest are 60 days old. |
 | F5 | File order is unreliable | For 13 calls the last file row is not the latest `updated_at`. No `updated_at` ties. |
 | F6 | Revenue only on `booked` | 1,204 of 1,204 booked have revenue ($89 to $900, median $299). No other outcome has any. |
@@ -118,7 +118,7 @@ Span: `started_at` 2026-09-01T00:39:12Z to 2026-10-30T02:22:51Z; `updated_at` ma
 - **AC-03.5** Pending calls count in the denominator and never in the numerator.
 
 ### REQ-04 KPI strip
-- **AC-04.1** At FINAL the strip shows: total calls **5,000**; answer rate **78.9%**; booked rate **24.1%** (1,204); qualified-or-better rate **45.7%**; booked revenue **$432,894** (labeled "booked revenue").
+- **AC-04.1** At FINAL with the **All time** range (no date filter), the strip shows: total calls **5,000**; answer rate **78.9%**; booked rate **24.1%** (1,204); qualified-or-better rate **45.7%**; booked revenue **$432,894** (labeled "booked revenue").
 - **AC-04.2** The strip recomputes on every filter and clock change.
 
 ### REQ-05 Filters
@@ -129,10 +129,10 @@ Span: `started_at` 2026-09-01T00:39:12Z to 2026-10-30T02:22:51Z; `updated_at` ma
 - **AC-05.5** A filter combination with no matches shows an explicit empty state, not zeros that look like data.
 
 ### REQ-06 Volume over time
-- **AC-06.1** The user can switch between hourly and daily views. The default range is the 7x24h ending at `asOf`.
+- **AC-06.1** The user can switch between hourly and daily views. The page opens on the **Last 7 days** preset (a rolling 7x24h window ending at `min(asOf, last call start)`); **All time** and a custom range are also offered. The API treats a missing range as all time.
 - **AC-06.2** Each call is bucketed by its own office's local time (BR-7). The same UTC instant in `loc_05` (America/Denver) and `loc_06` (America/Phoenix) falls into different local hours during DST.
-- **AC-06.3** The sum of bucket counts equals the filtered call total.
-- **AC-06.4** The axis is labeled as local time. The last day of data (2026-10-30, 9 calls started) is marked partial.
+- **AC-06.3** For any date range, the sum of bucket counts equals the filtered call total.
+- **AC-06.4** The axis is labeled as local time. A bucket is marked partial if, in any office's time zone, its local interval starts before the first call or ends after `asOf`. At FINAL, local day 2026-08-31 (5 calls) is partial; local days end on 2026-10-29 (2026-10-30 exists only as a UTC date, with 9 calls).
 
 ### REQ-07 Activity feed
 *Source: BR-10; F3.*
@@ -140,13 +140,13 @@ Span: `started_at` 2026-09-01T00:39:12Z to 2026-10-30T02:22:51Z; `updated_at` ma
 - **AC-07.2** When the clock advances, new events appear without reloading. At `asOf` 2026-10-10T18:56:00Z the newest **Outcome resolved** event is `c_000021`: booked, **$179**, event time 2026-10-10T18:55:34Z. At `asOf` 2026-10-10T18:55:00Z that event is absent and `c_000021` is still pending.
 - **AC-07.3** Over the whole dataset there are **311** Outcome-resolved events, one per call that was first pending and later resolved, and none for calls whose first record already had an outcome. A call that resolves produces exactly one such event.
 - **AC-07.4** The feed obeys the filters (REQ-05): an event is shown only if its call matches the outcome, channel/campaign and date filters.
-- **AC-07.5** As the clock advances, every newly visible event has an event time at or after every event already visible. Events never slot in below existing rows.
+- **AC-07.5** As the clock advances, every newly visible event has an event time at or after every event already visible, so events never slot in below existing rows. This holds for every filter except the outcome filter: with an outcome filter on, a call that starts to match (for example, a pending call that resolves to `booked`) can bring its older "Call received" row in below newer rows. Its "Outcome resolved" row still lands on top.
 
 ### REQ-08 As-of clock *(brief: "real-time")*
 - **AC-08.1** The user can play, pause and scrub the clock between the dataset's earliest and latest `updated_at`. The default is FINAL.
 - **AC-08.2** Moving the clock from 2026-10-08T00:00Z to 2026-10-11T00:00Z changes total calls from 3,069 to 3,374 without reloading the page.
 - **AC-08.3** Pausing freezes every number. Resuming continues from the paused instant.
-- **AC-08.4** Out-of-range clock values are rejected with a clear message.
+- **AC-08.4** The clock accepts a typed ISO instant. Values outside the dataset's earliest and latest `updated_at` are rejected in the UI with a clear message. The API itself accepts any parseable `asOf` (see AC-01.5).
 
 ### REQ-09 Campaign drill-down
 - **AC-09.1** Selecting a channel shows its campaigns, plus an **Unattributed** row where unattributed calls exist. Campaign calls sum to the channel total.
@@ -180,8 +180,8 @@ Span: `started_at` 2026-09-01T00:39:12Z to 2026-10-30T02:22:51Z; `updated_at` ma
 ## 6. Assumptions and open questions
 
 1. **Resolved (approved):** "calls that matter" = booked + qualified_lead (BR-3); pending counts in every denominator (BR-2). The feed is an activity feed of call-received and outcome-resolved events, ordered by when each was recorded (BR-10).
-2. **Feed span.** A 50-event feed covers about 7 hours at busy times. Over the whole dataset the span varies widely (median ~11h, from ~3h to ~41h across nights and weekends), because calls only arrive during office hours. This no longer affects correctness, since a resolved outcome is its own event and surfaces at the top when it lands. It only affects how much history the feed shows.
+2. **Feed span.** A 50-event feed covers about 5 to 6 hours at the late-afternoon UTC peak, and 6 to 9 hours overnight (UTC), but up to ~19 hours early in the business day, when the window reaches back across the night. Overall the median is ~11h (range ~3h to ~41h), because calls only arrive during office hours. This doesn't affect correctness, since a resolved outcome is its own event and surfaces at the top when it lands. It only affects how much history the feed shows.
 3. **Spend window.** Spend is prorated on a continuous 24h window ending at `min(to, asOf)`. Calendar days would depend on a timezone that campaigns don't have.
 4. **Date filter vs. local buckets.** Filtering is on UTC instants while charts bucket in local time, so the first and last buckets of a range can look partial.
-5. **Default range** is the 7x24h ending at `asOf`, so scrubbing the clock moves the window.
-6. **AC numbers** in REQ-01, 02, 03, 05 and 10 were computed from the CSVs in discovery. They'll be re-derived independently by script before tests rely on them (workflow: numbers cross-checked against the profiling script).
+5. **Default range** is the Last 7 days preset, anchored at `min(asOf, last call start)`, so scrubbing the clock moves the window. The AC numbers at FINAL use All time unless an AC names a range.
+6. **AC numbers** in REQ-01, 02, 03, 05 and 10 were computed from the CSVs in discovery. They'll be re-derived independently by script before tests rely on them (numbers cross-checked against the profiling script).
