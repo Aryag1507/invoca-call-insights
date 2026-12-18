@@ -16,6 +16,10 @@ import org.springframework.test.web.servlet.MockMvc;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
+/**
+ * Acceptance tests for the as-of clock on the real CSVs: the call counts at fixed reference instants, c_000021 going from pending to booked, empty results before the first version, and 400 responses for
+ * unusable instants.
+ */
 @SpringBootTest
 @AutoConfigureMockMvc
 class AsOfAcceptanceTest {

@@ -25,11 +25,17 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
-/** Loads data/*.csv into H2 at startup. Files are opened read-only and never written. */
+/**
+ * Loads the three CSV files from the data directory into the in-memory database at startup, computes the event flags,
+ * then runs the data checks. The files are only ever opened for reading. All 5,411 call rows are
+ * kept: a call's versions are history, not duplicates.
+ */
 @Component
 public class CsvLoader implements InitializingBean {
 
-    // MERGE USING evaluates the window query once; UPDATE ... WHERE IN (...) re-ran it per row in H2 (45 s).
+    // Marks each call's first version (by updated_at, then file order): the moment the call exists, and the feed's
+    // "call received" event. Written as MERGE ... USING because H2 re-ran the window query for every row with
+    // UPDATE ... WHERE IN (...), which took 45 s instead of milliseconds.
     private static final String FIRST_VERSION = """
             MERGE INTO call_versions t USING (
               SELECT row_seq FROM (
@@ -38,7 +44,8 @@ public class CsvLoader implements InitializingBean {
             ON t.row_seq = s.row_seq
             WHEN MATCHED THEN UPDATE SET is_first_version = TRUE""";
 
-    // First version with an outcome, on a call whose first version has none.
+    // Marks the "outcome resolved" event: the first version with an outcome, on a call whose first version had none.
+    // Flags depend only on version order, never on asOf, so they are computed once at load.
     private static final String RESOLUTION_VERSION = """
             MERGE INTO call_versions t USING (
               SELECT r.row_seq FROM (
@@ -54,6 +61,7 @@ public class CsvLoader implements InitializingBean {
     private final JdbcTemplate jdbc;
     private final Path dataDir;
 
+    /** @param dataDir directory holding the three CSV files ({@code app.data-dir}, default {@code ../data}) */
     public CsvLoader(JdbcTemplate jdbc, @Value("${app.data-dir}") String dataDir) {
         this.jdbc = jdbc;
         this.dataDir = Path.of(dataDir);
@@ -92,6 +100,11 @@ public class CsvLoader implements InitializingBean {
         });
     }
 
+    /**
+     * Parses {@code calls.csv}, one {@link CallVersionRow} per file row, numbered from 1 in file order.
+     *
+     * @throws IllegalStateException if the file has no data rows (refuse to serve an empty dashboard)
+     */
     public static List<CallVersionRow> readCalls(Path dir) throws IOException {
         List<CallVersionRow> rows = new ArrayList<>();
         int seq = 0;
@@ -108,18 +121,21 @@ public class CsvLoader implements InitializingBean {
         return rows;
     }
 
+    /** Campaign id to channel, from {@code campaigns.csv}; used to check each call's channel. */
     public static Map<String, String> readCampaignChannels(Path dir) throws IOException {
         Map<String, String> m = new LinkedHashMap<>();
         for (CSVRecord r : read(dir, "campaigns.csv")) m.put(r.get("campaign_id"), r.get("channel"));
         return m;
     }
 
+    /** The ids in {@code locations.csv}; used to check that every call's office exists. */
     public static Set<String> readLocationIds(Path dir) throws IOException {
         Set<String> s = new LinkedHashSet<>();
         for (CSVRecord r : read(dir, "locations.csv")) s.add(r.get("location_id"));
         return s;
     }
 
+    /** Reads a whole CSV file (header row required) and closes it before returning. */
     private static List<CSVRecord> read(Path dir, String file) throws IOException {
         try (Reader reader = Files.newBufferedReader(dir.resolve(file), StandardCharsets.UTF_8);
              CSVParser parser = CSVFormat.DEFAULT.builder().setHeader().setSkipHeaderRecord(true).get().parse(reader)) {
@@ -127,16 +143,19 @@ public class CsvLoader implements InitializingBean {
         }
     }
 
+    /** Strict: only the literals {@code true} and {@code false} are accepted. */
     private static boolean parseBool(String s) {
         if ("true".equals(s)) return true;
         if ("false".equals(s)) return false;
         throw new IllegalArgumentException("answered must be true or false, got: " + s);
     }
 
+    /** An empty CSV cell means "no value": null, never an empty string. */
     private static String nul(String s) {
         return s == null || s.isEmpty() ? null : s;
     }
 
+    /** The database stores timestamps as UTC {@code TIMESTAMP WITH TIME ZONE}. */
     private static OffsetDateTime utc(Instant t) {
         return OffsetDateTime.ofInstant(t, ZoneOffset.UTC);
     }

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { fetchDashboard, fetchMeta, type Dashboard, type Meta } from "./api";
 
+/** Loads `/api/meta` once on mount. Returns the metadata, or an error message if the request failed. */
 export function useMeta() {
   const [meta, setMeta] = useState<Meta | null>(null);
   const [error, setError] = useState<string | null>(null);

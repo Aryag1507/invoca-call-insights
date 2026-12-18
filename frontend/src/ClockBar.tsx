@@ -4,16 +4,23 @@ import {
   type ClockAction, type ClockState, type SpeedKey,
 } from "./clock";
 
+/** `onPlay` is separate from `dispatch` because starting playback must also restart the caller's tick timer. */
 interface Props {
   clock: ClockState;
   onPlay: () => void;
   dispatch: (a: ClockAction) => void;
 }
 
+/**
+ * Controls for the as-of clock: play/pause, speed, an hourly scrubber, and a typed ISO "jump to" box that
+ * rejects instants outside the data with a message. It owns only the text and error of the typed box; the clock
+ * itself lives in the parent and changes through `dispatch`.
+ */
 export function ClockBar({ clock, onPlay, dispatch }: Props) {
   const [typed, setTyped] = useState("");
   const [typedError, setTypedError] = useState<string | null>(null);
 
+  /** Validates the typed text; on success moves the clock there, otherwise shows why it was rejected. */
   function applyTyped() {
     const r = parseTypedAsOf(typed, clock.minMs, clock.maxMs);
     if (r.ok) {

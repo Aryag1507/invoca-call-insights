@@ -7,6 +7,11 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 
+/**
+ * The load keeps all 5,411 rows and computes the event flags once: one first version per call, and 311
+ * resolution versions. Includes a call whose file order differs from its time order, so a flag computed in
+ * file order would be wrong.
+ */
 @SpringBootTest
 class EventFlagsTest {
 

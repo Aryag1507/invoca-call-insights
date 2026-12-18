@@ -6,8 +6,17 @@ import { clockReducer, formatInstant, initClock } from "./clock";
 import { KpiStrip } from "./KpiStrip";
 import { useDashboard, useMeta } from "./useDashboard";
 
+/** Pause between a response arriving and the next playback tick. */
 const TICK_DELAY_MS = 250;
 
+/**
+ * The dashboard for one loaded `meta`: owns the clock and the playback loop.
+ *
+ * Playback sends one request per tick and schedules the next tick only after that request's response arrived
+ so requests never pile up. A failed request pauses playback; pressing Play retries. If the figures
+ * on screen are older than the clock instant after a failure, a notice says so, because numbers must never silently
+ * belong to a different instant than the label above them.
+ */
 function Dashboard({ meta }: { meta: Meta }) {
   const [clock, dispatch] = useReducer(clockReducer, undefined, () =>
     initClock(Date.parse(meta.clock.min), Date.parse(meta.clock.max)),
@@ -64,6 +73,7 @@ function Dashboard({ meta }: { meta: Meta }) {
   );
 }
 
+/** Page root: loads `/api/meta` (the clock bounds) and then renders the dashboard. */
 export function App() {
   const { meta, error } = useMeta();
   return (

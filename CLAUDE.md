@@ -8,7 +8,7 @@ Call Insights Dashboard (Invoca take-home). Design lives elsewhere: `SPEC.md` = 
 - Smallest diff that does the job. No features beyond SPEC, no abstractions for a single use, no TODOs left in code.
 - Be honest about status: if a test fails, a check was skipped or something is unverified, say so with the output.
 - Explain each milestone in plain language: what changed, why, what you'd question about it.
-- Document as you write: Javadoc on every Java class and public method, TSDoc on every React component, hook and pure module. Say what it is, which BR/AC it implements, and the non-obvious why. No line-by-line narration. A documentation-only backfill goes in its own commit, separate from behaviour changes.
+- Document as you write: Javadoc on every Java class and public method, TSDoc on every React component, hook and pure module. Keep it concise: say what it does and the non-obvious why. No references to PLAN/SPEC sections or requirement ids, and no line-by-line narration.
 
 ## Read first
 - Work on ONE milestone at a time, in PLAN section 6 order. Say which one you're on.

@@ -10,6 +10,10 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.test.web.servlet.MockMvc;
 
+/**
+ * Acceptance tests on the real CSVs with literal expected numbers:
+ * 5,000 calls at FINAL, the six outcome counts, per-channel call and booked counts, and the KPI strip figures.
+ */
 @SpringBootTest
 @AutoConfigureMockMvc
 class M1AcceptanceTest {

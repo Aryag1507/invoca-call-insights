@@ -1,6 +1,10 @@
 import type { Kpis } from "./api";
 import { KPI_LABELS, formatCount, formatMoney, formatPercent } from "./format";
 
+/**
+ * The headline figures for the current clock instant: total calls, answer rate, booked rate (with the booked
+ * count), qualified-or-better rate and booked revenue. Pure presentation of the `kpis` the server computed.
+ */
 export function KpiStrip({ kpis }: { kpis: Kpis }) {
   const tiles: [string, string, string?][] = [
     [KPI_LABELS.calls, formatCount(kpis.calls)],

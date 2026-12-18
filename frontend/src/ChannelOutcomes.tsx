@@ -3,6 +3,10 @@ import { OUTCOME_LABELS, channelLabel, formatCount, type Outcome } from "./forma
 
 const OUTCOMES = Object.keys(OUTCOME_LABELS) as Outcome[];
 
+/**
+ * Outcomes by channel: one row per channel with its call total and a count for each of the six outcome
+ * states, pending included, so a row always adds up to its total.
+ */
 export function ChannelOutcomes({ channels }: { channels: ChannelRow[] }) {
   return (
     <section>
