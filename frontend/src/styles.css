@@ -57,3 +57,6 @@ tr.empty .expander { font-style: italic; color: #6b7280; }
 .feed-scroll th, .feed-scroll td { padding: 4px 8px; }
 .feed-scroll td.t, .feed-scroll td.call-id, .feed-scroll td.num { white-space: nowrap; }
 .feed-scroll td.call-id { font-family: ui-monospace, Menlo, monospace; font-size: 0.8rem; color: #374151; }
+.hint { color: #6b7280; font-size: 0.85rem; margin: 2px 0 0; }
+.field-label { font-weight: 600; }
+.clock-now { text-align: right; }

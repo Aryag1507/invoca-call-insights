@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../src/App";
 
@@ -31,6 +31,7 @@ let failDashboard = false;
 let callsToReturn = 1;
 const asOfRequests: string[] = [];
 const queries: URLSearchParams[] = [];
+const last = () => queries[queries.length - 1];
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -102,26 +103,137 @@ describe("playback wiring", () => {
       await settle(200);
     }
     await settle(500); // the first tick after the drag
-    const shown = screen.getByText(/As of/).querySelector("strong")!.textContent!;
-    const jump = Date.parse(shown) - (Date.parse(MIN) + 119 * 3_600_000);
+    const shown = (screen.getByLabelText(/Date and time/) as HTMLInputElement).value; // minute precision, UTC
+    const jump = Date.parse(`${shown}:00Z`) - (Date.parse(MIN) + 119 * 3_600_000);
     // One tick is ~250-500 ms of playback (1.5-3 h at 6h/s). Charging the drag would cost the 1 s cap (6 h).
     expect(jump).toBeLessThanOrEqual(3 * 3_600_000);
   });
 
-  it("typing a bad instant shows an error that clears as soon as the user edits", async () => {
+  it("the clock shows a readable UTC label and a hint, and no typed-instant box", async () => {
     render(<App />);
     await settle();
-    const input = screen.getByLabelText(/Jump to/);
-    fireEvent.change(input, { target: { value: "garbage" } });
-    fireEvent.click(screen.getByText("Go"));
-    expect(screen.getByRole("alert").textContent).toMatch(/ISO/);
-    fireEvent.change(input, { target: { value: "2026-10-08T00:00:00Z" } });
+    expect(screen.getByText("Data as of:").parentElement!.textContent).toContain("Sun 1 Nov 2026, 13:33 UTC");
+    expect(screen.getByText("Move this to replay the data as it arrived.")).toBeTruthy();
+    expect(screen.queryByLabelText(/Jump to/)).toBeNull();
+    expect(screen.queryByText("Go")).toBeNull();
+    expect(document.querySelectorAll('input[type="text"]').length).toBe(0);
+  });
+
+  it("the picker is labelled UTC and starts at the clock to the minute", async () => {
+    render(<App />);
+    await settle();
+    const picker = screen.getByLabelText("Date and time (UTC)") as HTMLInputElement;
+    expect(picker.type).toBe("datetime-local");
+    expect(picker.value).toBe("2026-11-01T13:33");
+  });
+
+  it("picking an in-range time moves the clock, and the next minute moves it again", async () => {
+    render(<App />);
+    await settle();
+    const picker = screen.getByLabelText(/Date and time/) as HTMLInputElement;
+    fireEvent.change(picker, { target: { value: "2026-10-10T18:55" } });
+    await settle();
+    expect(last().get("asOf")).toBe("2026-10-10T18:55:00Z");
+    expect(screen.getByText("Data as of:").parentElement!.textContent).toContain("Sat 10 Oct 2026, 18:55 UTC");
+    fireEvent.change(picker, { target: { value: "2026-10-10T18:56" } });
+    await settle();
+    expect(last().get("asOf")).toBe("2026-10-10T18:56:00Z");
+    expect(screen.getByText("Data as of:").parentElement!.textContent).toContain("Sat 10 Oct 2026, 18:56 UTC");
+  });
+
+  it("an out-of-range pick shows a message and leaves the clock and the picker where they were", async () => {
+    render(<App />);
+    await settle();
+    const picker = screen.getByLabelText(/Date and time/) as HTMLInputElement;
+    // Start mid-data, so a wrongly accepted value could not be hidden by the clock already sitting at an end.
+    fireEvent.change(picker, { target: { value: "2026-10-10T18:55" } });
+    await settle();
+    const requests = asOfRequests.length;
+    for (const outside of ["2026-12-01T00:00", "2026-08-01T00:00"]) {
+      fireEvent.change(picker, { target: { value: outside } });
+      await settle();
+      expect(screen.getByRole("alert").textContent).toMatch(/Outside the data range/);
+      expect(screen.getByRole("alert").textContent).toContain("Tue 1 Sep 2026, 00:39:37 UTC");
+      expect(picker.value).toBe("2026-10-10T18:55"); // unchanged
+      expect(screen.getByText("Data as of:").parentElement!.textContent).toContain("Sat 10 Oct 2026, 18:55 UTC");
+      expect(asOfRequests.length).toBe(requests); // nothing was fetched for the rejected value
+    }
+  });
+
+  it("clearing the picker (a half-edited field) is ignored: no message and the clock does not move", async () => {
+    render(<App />);
+    await settle();
+    const picker = screen.getByLabelText(/Date and time/) as HTMLInputElement;
+    fireEvent.change(picker, { target: { value: "2026-10-10T18:55" } });
+    await settle();
+    const requests = asOfRequests.length;
+    fireEvent.change(picker, { target: { value: "" } });
+    await settle();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(asOfRequests.length).toBe(requests);
+    expect(screen.getByText("Data as of:").parentElement!.textContent).toContain("Sat 10 Oct 2026, 18:55 UTC");
+  });
+
+  it("the message goes away after the next valid pick or after the slider moves", async () => {
+    render(<App />);
+    await settle();
+    const picker = screen.getByLabelText(/Date and time/) as HTMLInputElement;
+    fireEvent.change(picker, { target: { value: "2026-12-01T00:00" } });
+    expect(screen.getByRole("alert")).toBeTruthy();
+    fireEvent.change(picker, { target: { value: "2026-10-10T18:55" } });
+    expect(screen.queryByRole("alert")).toBeNull();
+    fireEvent.change(picker, { target: { value: "2026-12-01T00:00" } });
+    expect(screen.getByRole("alert")).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Scrub the clock"), { target: { value: "10" } });
     expect(screen.queryByRole("alert")).toBeNull();
   });
+
+  it("the message also goes away when playback moves the clock", async () => {
+    render(<App />);
+    await settle();
+    fireEvent.change(screen.getByLabelText("Scrub the clock"), { target: { value: "10" } });
+    await settle();
+    fireEvent.change(screen.getByLabelText(/Date and time/), { target: { value: "2026-12-01T00:00" } });
+    expect(screen.getByRole("alert")).toBeTruthy();
+    fireEvent.click(screen.getByText("Play"));
+    await settle(2500);
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("the picker follows the slider", async () => {
+    render(<App />);
+    await settle();
+    fireEvent.change(screen.getByLabelText("Scrub the clock"), { target: { value: "100" } });
+    await settle();
+    const picker = screen.getByLabelText(/Date and time/) as HTMLInputElement;
+    expect(picker.value).toBe(new Date(Date.parse(MIN) + 100 * 3_600_000).toISOString().slice(0, 16));
+  });
+
+  it("the picker follows playback", async () => {
+    render(<App />);
+    await settle();
+    fireEvent.change(screen.getByLabelText("Scrub the clock"), { target: { value: "10" } });
+    await settle();
+    const picker = screen.getByLabelText(/Date and time/) as HTMLInputElement;
+    const before = picker.value;
+    fireEvent.click(screen.getByText("Play"));
+    await settle(2500);
+    expect(picker.value > before).toBe(true); // ISO-style text sorts in time order
+  });
+
+  it("the date range offers only Last 7 days and All time, with a label and a hint", async () => {
+    render(<App />);
+    await settle();
+    const group = screen.getByRole("group", { name: "Calls started:" });
+    expect(within(group).getAllByRole("button").map((b) => b.textContent)).toEqual(["Last 7 days", "All time"]);
+    expect(screen.queryByRole("button", { name: "Custom" })).toBeNull();
+    expect(document.querySelectorAll('input[type="date"]').length).toBe(0);
+    expect(screen.getByText("Which calls to include, by when they began.")).toBeTruthy();
+  });
+
 });
 
 describe("filters and the volume chart", () => {
-  const last = () => queries[queries.length - 1];
 
   it("opens on the Last 7 days preset, anchored to the end of the data", async () => {
     render(<App />);
@@ -152,31 +264,6 @@ describe("filters and the volume chart", () => {
     expect(last().get("channel")).toBe("paid_search");
     expect(last().get("campaign")).toBe("unattributed");
     expect(last().get("outcome")).toBe("pending");
-  });
-
-  it("a custom range sends the end date as the next midnight (inclusive end day)", async () => {
-    render(<App />);
-    await settle();
-    fireEvent.click(screen.getByRole("button", { name: "Custom" }));
-    fireEvent.change(screen.getByLabelText(/From/), { target: { value: "2026-10-01" } });
-    fireEvent.change(screen.getByLabelText(/To \(UTC/), { target: { value: "2026-10-07" } });
-    await settle();
-    expect(last().get("from")).toBe("2026-10-01T00:00:00Z");
-    expect(last().get("to")).toBe("2026-10-08T00:00:00Z");
-  });
-
-  it("a custom range that starts after it ends shows a message and sends no request", async () => {
-    render(<App />);
-    await settle();
-    fireEvent.click(screen.getByRole("button", { name: "Custom" }));
-    await settle();
-    fireEvent.change(screen.getByLabelText(/From/), { target: { value: "2026-10-08" } }); // open-ended: valid
-    await settle();
-    const before = asOfRequests.length;
-    fireEvent.change(screen.getByLabelText(/To \(UTC/), { target: { value: "2026-10-01" } }); // ends before it starts
-    await settle();
-    expect(screen.getByRole("alert").textContent).toMatch(/on or before/);
-    expect(asOfRequests.length).toBe(before);
   });
 
   it("an empty result shows an explicit empty state, not zeros that look like data", async () => {

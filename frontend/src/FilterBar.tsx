@@ -6,41 +6,33 @@ interface Props {
   meta: Meta;
   filters: FilterState;
   onChange: (next: FilterState) => void;
-  /** Why the custom range cannot be applied, if it cannot. */
-  rangeError: string | null;
 }
 
 const PRESETS: { key: RangePreset; label: string }[] = [
   { key: "last7", label: "Last 7 days" },
   { key: "all", label: "All time" },
-  { key: "custom", label: "Custom" },
 ];
 
 /**
- * The one set of filters that drives every panel: date range (Last 7 days, All time or custom), channel, campaign
+ * The one set of filters that drives every panel: date range (Last 7 days or All time, by when calls started), channel, campaign
  * (including Unattributed) and outcome (including Pending). They combine with AND. The page's data is fetched again
  * whenever any of them changes, so no panel can show unfiltered numbers.
  */
-export function FilterBar({ meta, filters, onChange, rangeError }: Props) {
+export function FilterBar({ meta, filters, onChange }: Props) {
   const set = (patch: Partial<FilterState>) => onChange({ ...filters, ...patch });
   return (
     <section className="filters" aria-label="Filters">
       <div className="filter-row">
-        <div role="group" aria-label="Date range" className="segmented">
+        <span id="range-label" className="field-label">Calls started:</span>
+        <div role="group" aria-labelledby="range-label" className="segmented">
           {PRESETS.map((p) => (
             <button key={p.key} type="button" aria-pressed={filters.range === p.key} onClick={() => set({ range: p.key })}>
               {p.label}
             </button>
           ))}
         </div>
-        {filters.range === "custom" && (
-          <>
-            <label>From (UTC) <input type="date" value={filters.customFrom} onChange={(e) => set({ customFrom: e.target.value })} /></label>
-            <label>To (UTC, inclusive) <input type="date" value={filters.customTo} onChange={(e) => set({ customTo: e.target.value })} /></label>
-          </>
-        )}
       </div>
-      {rangeError && <p role="alert" className="clock-error">{rangeError}</p>}
+      <p className="hint">Which calls to include, by when they began.</p>
       <div className="filter-row">
         <label>
           Channel{" "}

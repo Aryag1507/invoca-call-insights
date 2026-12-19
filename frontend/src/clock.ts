@@ -32,7 +32,7 @@ export interface ClockState {
 }
 
 /**
- * What can happen to the clock: the user presses play or pause, picks a speed, or seeks (scrub or typed jump), and the
+ * What can happen to the clock: the user presses play or pause, picks a speed, or seeks (scrub or the date and time picker), and the
  * playback loop reports `elapsedMs` of real time since the last tick via `advance`.
  */
 export type ClockAction =
@@ -81,38 +81,43 @@ export function clockReducer(s: ClockState, a: ClockAction): ClockState {
   }
 }
 
-/** Formats epoch milliseconds as an ISO-8601 UTC instant without milliseconds, e.g. `2026-11-01T13:33:15Z`. */
-export function formatInstant(ms: number): string {
-  return new Date(ms).toISOString().replace(".000Z", "Z");
-}
-
-/** Result of parsing the typed "jump to" instant: the instant, or a message the UI shows to the user. */
-export type TypedAsOf = { ok: true; ms: number } | { ok: false; message: string };
-
-/** ISO-8601 date-time that must carry a zone (`Z` or an offset); a bare local time is ambiguous, so it is rejected. */
-const ISO_WITH_ZONE = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})$/;
-
-/** True when the typed calendar fields exist (no 2026-09-31, no hour 24), so nothing is silently rolled over. */
-function fieldsExist(m: RegExpExecArray): boolean {
-  const [y, mo, d, h, mi, sec] = [m[1], m[2], m[3], m[4], m[5], m[6] ?? "0"].map(Number);
-  const probe = new Date(Date.UTC(y, mo - 1, d));
-  return probe.getUTCMonth() === mo - 1 && probe.getUTCDate() === d && h < 24 && mi < 60 && sec < 60;
-}
+const clockLabelFormat = new Intl.DateTimeFormat("en-US", {
+  timeZone: "UTC", weekday: "short", day: "numeric", month: "short", year: "numeric",
+  hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23",
+});
 
 /**
- * Validates an instant typed by the user. Accepts ISO-8601 with a zone, case-insensitively. Rejects text that
- * is not an instant, dates that do not exist (2026-09-31 would silently become October 1), and instants outside the
- * data bounds, naming the valid range in the message.
+ * The clock as a readable UTC time with the weekday, such as `Sat 10 Oct 2026, 18:55 UTC`. Seconds are left out unless
+ * asked for, because the picker works to the minute; they are shown when exact bounds matter. The text is assembled from
+ * parts, so it does not depend on the browser's locale punctuation, and it always reads the UTC date.
  */
-export function parseTypedAsOf(text: string, minMs: number, maxMs: number): TypedAsOf {
-  const t = text.trim().toUpperCase();
-  const m = ISO_WITH_ZONE.exec(t);
-  const ms = m && fieldsExist(m) ? Date.parse(t) : NaN;
-  if (Number.isNaN(ms)) {
-    return { ok: false, message: "Enter an ISO instant with a zone (Z or +hh:mm), e.g. 2026-10-08T00:00:00Z." };
+export function formatClockLabel(ms: number, withSeconds = false): string {
+  const parts = clockLabelFormat.formatToParts(new Date(ms));
+  const get = (type: string) => parts.find((p) => p.type === type)?.value ?? "";
+  const time = `${get("hour")}:${get("minute")}${withSeconds ? `:${get("second")}` : ""}`;
+  return `${get("weekday")} ${get("day")} ${get("month")} ${get("year")}, ${time} UTC`;
+}
+
+/** The clock in the form a date and time input expects: UTC, to the minute, such as `2026-10-10T18:55`. */
+export function toPickerValue(ms: number): string {
+  return new Date(ms).toISOString().slice(0, 16);
+}
+
+/** Result of reading the picker: the instant, or a message the UI shows to the user. */
+export type PickerResult = { ok: true; ms: number } | { ok: false; message: string };
+
+/**
+ * Reads a date and time picker value as UTC and checks it against the data bounds. A value outside the earliest and
+ * latest update (to the second) is rejected with a message naming both; so is an empty or unreadable value, and a date
+ * that does not exist (the picker should never produce one, but nothing is silently rolled over to the next month).
+ */
+export function parsePickerValue(value: string, minMs: number, maxMs: number): PickerResult {
+  const ms = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value) ? Date.parse(`${value}:00Z`) : NaN;
+  if (Number.isNaN(ms) || toPickerValue(ms) !== value) {
+    return { ok: false, message: "Pick a valid date and time." };
   }
   if (ms < minMs || ms > maxMs) {
-    return { ok: false, message: `Outside the data range: ${formatInstant(minMs)} to ${formatInstant(maxMs)}.` };
+    return { ok: false, message: `Outside the data range: ${formatClockLabel(minMs, true)} to ${formatClockLabel(maxMs, true)}.` };
   }
   return { ok: true, ms };
 }

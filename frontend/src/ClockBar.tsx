@@ -1,6 +1,6 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
-  SPEEDS, formatInstant, indexToMs, msToIndex, parseTypedAsOf, scrubMax,
+  SPEEDS, formatClockLabel, indexToMs, msToIndex, parsePickerValue, scrubMax, toPickerValue,
   type ClockAction, type ClockState, type SpeedKey,
 } from "./clock";
 
@@ -12,23 +12,25 @@ interface Props {
 }
 
 /**
- * Controls for the as-of clock: play/pause, speed, an hourly scrubber, and a typed ISO "jump to" box that
- * rejects instants outside the data with a message. It owns only the text and error of the typed box; the clock
+ * Controls for the as-of clock: play/pause, speed, an hourly scrubber, and a UTC date and time picker. The label shows
+ * what moment the data is as of, in plain words. A picked time outside the data is rejected with a message and the clock
+ * stays where it was; the picker always shows the clock's own time, so it follows the slider and playback. The clock
  * itself lives in the parent and changes through `dispatch`.
  */
 export function ClockBar({ clock, onPlay, dispatch }: Props) {
-  const [typed, setTyped] = useState("");
-  const [typedError, setTypedError] = useState<string | null>(null);
+  const [pickerError, setPickerError] = useState<string | null>(null);
 
-  /** Validates the typed text; on success moves the clock there, otherwise shows why it was rejected. */
-  function applyTyped() {
-    const r = parseTypedAsOf(typed, clock.minMs, clock.maxMs);
+  // A rejected pick leaves the clock where it was, so the message stays until the clock moves (slider, play, or a valid pick).
+  useEffect(() => setPickerError(null), [clock.asOfMs]);
+
+  /** Moves the clock to a picked time, or shows why it was rejected. An empty value (a half-edited field) is ignored. */
+  function pick(value: string) {
+    if (value === "") return;
+    const r = parsePickerValue(value, clock.minMs, clock.maxMs);
     if (r.ok) {
-      setTypedError(null);
-      setTyped("");
       dispatch({ type: "seek", ms: r.ms });
     } else {
-      setTypedError(r.message);
+      setPickerError(r.message);
     }
   }
 
@@ -46,13 +48,16 @@ export function ClockBar({ clock, onPlay, dispatch }: Props) {
             ))}
           </select>
         </label>
-        <div className="clock-now">As of <strong>{formatInstant(clock.asOfMs)}</strong> (UTC)</div>
+        <div className="clock-now">
+          <div>Data as of: <strong>{formatClockLabel(clock.asOfMs)}</strong></div>
+          <div className="hint">Move this to replay the data as it arrived.</div>
+        </div>
       </div>
       <input
         className="scrubber"
         type="range"
         aria-label="Scrub the clock"
-        aria-valuetext={formatInstant(clock.asOfMs)}
+        aria-valuetext={formatClockLabel(clock.asOfMs)}
         min={0}
         max={scrubMax(clock.minMs, clock.maxMs)}
         step={1}
@@ -61,23 +66,16 @@ export function ClockBar({ clock, onPlay, dispatch }: Props) {
       />
       <div className="clock-row">
         <label>
-          Jump to{" "}
+          Date and time (UTC){" "}
           <input
-            type="text"
-            size={24}
-            placeholder="2026-10-08T00:00:00Z"
-            value={typed}
-            aria-invalid={typedError !== null}
-            aria-describedby={typedError ? "clock-error" : undefined}
-            onChange={(e) => {
-              setTyped(e.target.value);
-              setTypedError(null);
-            }}
-            onKeyDown={(e) => e.key === "Enter" && applyTyped()}
+            type="datetime-local"
+            value={toPickerValue(clock.asOfMs)}
+            aria-invalid={pickerError !== null}
+            aria-describedby={pickerError ? "clock-error" : undefined}
+            onChange={(e) => pick(e.target.value)}
           />
         </label>
-        <button type="button" onClick={applyTyped}>Go</button>
-        {typedError && <span id="clock-error" role="alert" className="clock-error">{typedError}</span>}
+        {pickerError && <span id="clock-error" role="alert" className="clock-error">{pickerError}</span>}
       </div>
     </section>
   );
