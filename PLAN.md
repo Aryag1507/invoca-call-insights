@@ -29,7 +29,7 @@ Repo layout: `backend/` (single Maven module), `frontend/`, `data/` (never modif
 - *no regression* across versions ordered by `(updated_at, row_seq)`: a non-empty outcome never becomes empty or different, revenue never disappears or changes amount. (An "`updated_at` never decreases" clause was dropped: ordering by `updated_at` makes it impossible to fail.) Violations are counted per call for `fixed_fields`, per adjacent version pair for `no_regression`, and per row for the rest.
 - `answered=false` implies outcome in (`missed`, `voicemail`); `answered=true` implies a non-empty `agent_id`; revenue only on `booked`; `duration_seconds = ended_at - started_at`; every `campaign_id` (when non-empty) and `location_id` resolves; `marketing_channel` equals the campaign's channel.
 
-**Frontend.** One page, no router, no state library. `useDashboard(params)` fetches with AbortController (latest request wins). `useClock` holds `asOf`, `playing`, `speed`. Components: ClockBar (play/pause, speed, scrubber, date and time picker), FilterBar (range presets, channel, campaign, outcome), KpiStrip, ChannelOutcomes (stacked bar plus table: counts/% toggle, sort, expandable campaign rows with efficiency columns), VolumeChart, ActivityFeed. Charts follow the dataviz skill.
+**Frontend.** One page, no router, no state library. `useDashboard(params)` fetches with AbortController (latest request wins). `useClock` holds `asOf`, `playing`, `speed`. Components: ClockBar (play/pause, speed, scrubber, date and time picker), FilterBar (range presets or custom dates, channel, campaign, outcome), KpiStrip, ChannelOutcomes (table: counts/% toggle, sort, expandable campaign rows with efficiency columns), VolumeChart, ActivityFeed. Charts follow the dataviz skill.
 
 **Dev run.** Two processes: `JAVA_HOME=<jdk21> ./mvnw spring-boot:run` in `backend/` (port 8080) and `npm run dev` in `frontend/` (port 5173, proxies `/api`).
 
@@ -71,7 +71,7 @@ Errors: `400 {error}` for unparseable instants, unknown enum values, `from > to`
 Layers: **U** pure-Java unit tests (metrics, bucketing, validator, hand-built fixtures); **A** Spring Boot + MockMvc tests on the real CSVs asserting literal expected numbers (the AC numbers, plus filter combinations and local-time buckets computed independently); **V** Vitest for frontend logic (formatters, query building, clock reducer, sort, % toggle, labels); **M** manual UI checklist with a screenshot per milestone. There is no browser automation, and the README says so.
 
 **Independent cross-checks (computed separately from app code).**
-- `scripts/profile_data.py` computes every AC number from the raw CSVs with pandas. It already asserts them (27 checks pass today). Every milestone gate runs `python3 scripts/profile_data.py data` and requires "All AC checks passed".
+- `scripts/profile_data.py` computes every AC number from the raw CSVs with pandas. It asserts them. Every milestone gate runs `python3 scripts/profile_data.py data` and requires "All AC checks passed".
 - The same script also computes filter combinations (including an empty result) and hourly and daily **local-time buckets** from the raw CSVs, and asserts them. The identical numbers are written into the Java `A` tests (`FilterCombinationsTest`, `LocalTimeBucketsTest`), so re-running the script re-derives them.
 - AC-01.6 (no call counted twice) is an `A` test over every 6-hour instant that compares the API total with a plain `COUNT(DISTINCT call_id)` in the database.
 - The literal AC numbers are also hard-coded in `A` tests, with the AC id in the test name.
@@ -134,13 +134,13 @@ Test names are for the `A`, `U`, `V` layers; `M` = manual checklist item.
 | 08.4 | M2 | V `pickerOutsideRangeIsRejectedWithMessage`; M |
 | 09.1 | M3 | A `campaignsSumToChannel` |
 | 09.2 | M3 | A `ac_09_2_unattributed` (144 / 42 / 73 / $15,138) |
-| 09.3 | M3, M6 | A in channel totals; U `unattributedExcludedFromEfficiency` |
+| 09.3 | M3, M6 | A in channel totals; A `unattributedRowsHaveNoSpendAndNoEfficiency` |
 | 10.1 | M6 | V `efficiencyLabelsSayBudgetBasedEstimate` (headers "at full budget" and the note), hover text test; M |
 | 10.2 | M6 | A `ac_10_2_campaignEfficiencyW60` (34.78 / 9.86; 257.14 / 1.37) |
 | 10.3 | M6 | A `ac_10_3_channelEfficiencyW60` |
 | 10.4 | M6 | A `zeroBudgetCampaignsAndOrganicDirectChannelsAreNull`; V renders "n/a" |
-| 10.5 | M6 | U `spendScalesWithWindow` (30 d = half of 60 d); U `asOfBeforeFromGivesNa` |
-| 10.6 | M6 | U `unattributedAddsNeitherSpendNorBookings` |
+| 10.5 | M6 | U `spendScalesWithTheWindow` (30 d = half of 60 d); U `asOfBeforeFromGivesNa` |
+| 10.6 | M6 | U `unattributedCallsAddToNeitherSpendNorBookings` |
 | 12.1 | M2 | U one corruption test per check, with the fixed-fields and regression definitions from section 2 |
 | 12.2 | M2 | A validator returns 0 violations on real data; A captured log contains one count line per check |
 | 12.3 | M2 | U each corruption test expects >= 1 violation |

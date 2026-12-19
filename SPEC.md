@@ -37,7 +37,7 @@ Ranking is priority order, highest first.
 | (cross-cutting) | REQ-12 | Data validation | Ours |
 | (cross-cutting) | REQ-13 | Reproducible and safe delivery | Brief / workflow |
 
-**Post-MVP (not built; listed in the decision summary):** quarantine table, a "recent days still maturing" indicator, location and agent views, hour-of-day heatmap, missed-call recovery, caller-based features.
+**Post-MVP (not built; listed in the decision summary):** quarantine table, location and agent views, hour-of-day heatmap, missed-call recovery, caller-based features.
 
 ## 3. Data findings
 
@@ -57,7 +57,7 @@ Span: `started_at` 2026-09-01T00:39:12Z to 2026-10-30T02:22:51Z; `updated_at` ma
 | F2 | Raw counting inflates metrics | Raw: 1,222 booked, $438,616. Deduped: 1,204 booked, $432,894. |
 | F3 | Outcomes and revenue arrive late | Pending outcomes resolve 24h to 72h after the call starts (median ~48h). Revenue only goes empty to a value. No resolved outcome ever reverts or changes. |
 | F4 | 41 calls (0.8%) are answered but **never resolved** | Spread across all weeks; oldest are 60 days old. |
-| F5 | File order is unreliable | For 13 calls the last file row is not the latest `updated_at`. No `updated_at` ties. |
+| F5 | File order is unreliable | For 13 calls the last file row is not the latest `updated_at`. |
 | F6 | Revenue only on `booked` | 1,204 of 1,204 booked have revenue ($89 to $900, median $299). No other outcome has any. |
 | F7 | 144 deduped calls (2.9%) have **no campaign** | Tracking numbers +1-555-0190 to 0199 (unmapped). 42 booked, 73 qualified-or-better, $15,138 revenue. |
 | F8 | Dataset is in the past | Ends 2026-10-30. A "last 7 days" anchored to wall-clock now would be empty. |
@@ -122,7 +122,7 @@ Span: `started_at` 2026-09-01T00:39:12Z to 2026-10-30T02:22:51Z; `updated_at` ma
 
 ### REQ-05 Filters
 - **AC-05.1** The user can filter by date range, by channel or campaign (including "Unattributed"), and by outcome (including pending). Filters combine with AND.
-- **AC-05.2** One filter state drives every panel (KPIs, outcome chart, volume chart, efficiency table, feed); no panel shows unfiltered data.
+- **AC-05.2** One filter state drives every panel (KPIs, the outcomes table with its efficiency columns, volume chart, feed); no panel shows unfiltered data.
 - **AC-05.3** At FINAL, the date range 2026-10-01T00:00Z to 2026-10-08T00:00Z gives **550** calls, **129** booked, **241** qualified-or-better.
 - **AC-05.4** At FINAL, channel = paid_search gives 2,344 calls; outcome = booked gives 1,204 calls; the two together give 556.
 - **AC-05.5** A filter combination with no matches shows an explicit empty state, not zeros that look like data.

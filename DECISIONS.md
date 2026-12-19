@@ -11,7 +11,7 @@ Instead of Postgres or a Node backend. H2 loads the CSVs at startup, has typed t
 Instead of wall-clock "now" (the data ends 2026-10-30, so it would be empty), shifting the dates to today (fake), or a static report. The client sends `asOf` on every request; the server stays stateless. Late outcomes appear on their own as the clock moves, and pausing gives the static view. Revisit if there were a live feed: use real now.
 
 **D-03 Keep every version of a call and dedup at query time**
-Instead of deduping at load or "last row in the file wins". The file is an append-only event log, and for 13 calls the last row is not the latest `updated_at`. The clock also needs the history. Current state = latest `updated_at <= asOf`, tie broken by file position. Revisit at larger volume: materialize the current state.
+Instead of deduping at load or "last row in the file wins". The clock needs the history. Current state = latest `updated_at <= asOf`, tie broken by file position. Revisit at larger volume: materialize the current state.
 
 **D-04 Count calls, not rows; pending stays pending**
 Instead of counting raw rows (1,222 booked, $438,616) or dropping/guessing unresolved outcomes. Deduped it is 1,204 booked, $432,894. An empty outcome is its own "pending" category and counts in every denominator, so rates never look better than they are.
@@ -40,5 +40,5 @@ Instead of ROAS only or "actual spend" (we don't have it). The data holds a dail
 **D-12 Numbers are cross-checked by an independent script, not just by app tests**
 Instead of tests that only re-run the app's own logic. `scripts/profile_data.py` (pandas, raw CSVs, no app code) asserts every AC number, plus the filter combinations and local-time buckets that the Java tests also hard-code, so the numbers can be re-derived at any time. A few anchors were checked by hand in the raw rows (`c_000021`: pending 2026-10-07T22:23:33Z, then booked $179.00 at 2026-10-10T18:55:34Z). Limit: the script and the app share our reading of the rules.
 
-**D-13 Deliberately not built: caller-based features, quarantine table, maturity indicator, browser E2E tests**
-The caller hash doesn't behave like a person (834 of 2,040 callers hit more than one office). The data validated clean, so a quarantine table would be empty; we log violation counts and fail tests instead. A "recent days still maturing" note was dropped as not needed: outcomes arrive one to three days late, and the Pending count already shows what has not resolved yet. Browser automation costs more than it adds here; UI checks are manual with screenshots. Revisit after the MVP.
+**D-13 Deliberately not built: caller-based features, quarantine table, browser E2E tests**
+The caller hash doesn't behave like a person (834 of 2,040 callers hit more than one office). The data validated clean, so a quarantine table would be empty; we log violation counts and fail tests instead. Browser automation costs more than it adds here; UI checks are manual with screenshots. Revisit after the MVP.
