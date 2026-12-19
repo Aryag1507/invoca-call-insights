@@ -10,3 +10,7 @@ target/
 dist/
 .idea/
 docs/workflow.svg
+.claude/settings.local.json
+docs/architecture.pdf
+docs/flow0_startup.png
+docs/flows.pdf
