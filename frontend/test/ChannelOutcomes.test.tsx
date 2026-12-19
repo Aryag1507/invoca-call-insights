@@ -88,6 +88,21 @@ describe("ChannelOutcomes", () => {
     expect(busy.className).not.toContain("empty");
   });
 
+  it("keeps a channel with no calls in the table, muted and labelled, so spend with no calls is not hidden", () => {
+    const rows = [
+      channel("paid_search", [campaign("Brand", "cmp_1", 4, { booked: 1 })]),
+      channel("display", [campaign("Retargeting", "cmp_7", 0, {})]),
+    ];
+    render(<ChannelOutcomes channels={rows} />);
+    const display = screen.getByText("Display").closest("tr")!;
+    expect(within(display).getByText("No calls")).toBeTruthy();
+    expect(display.className).toContain("empty");
+    expect(cellText(display, "Booked rate")).toBe("n/a");
+    const busy = screen.getByText("Paid search").closest("tr")!;
+    expect(within(busy).queryByText("No calls")).toBeNull();
+    expect(busy.className).not.toContain("empty");
+  });
+
   it("shows n/a for a campaign with no calls", () => {
     const quiet = [channel("social", [campaign("Reels", "cmp_2", 5, { booked: 1 }), campaign("Idle", "cmp_9", 0, {})])];
     render(<ChannelOutcomes channels={quiet} />);

@@ -18,18 +18,20 @@ export function useMeta() {
 }
 
 /**
- * Fetches the dashboard for one clock instant. Latest request wins, and the previous result stays on screen while
- * the next one loads. `reload` refetches the same instant (used to retry after a failure).
+ * Fetches the dashboard for one query string (clock instant, range and filters). Latest request wins, and the previous
+ * result stays on screen while the next one loads. A `null` query (an invalid custom range) fetches nothing and keeps
+ * what is on screen. `reload` refetches the same query, used to retry after a failure.
  */
-export function useDashboard(asOf: string) {
+export function useDashboard(query: string | null) {
   const [data, setData] = useState<Dashboard | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [nonce, setNonce] = useState(0);
 
   useEffect(() => {
+    if (query === null) return;
     const controller = new AbortController();
     setError(null);
-    fetchDashboard(asOf, controller.signal).then(
+    fetchDashboard(query, controller.signal).then(
       (d) => {
         if (controller.signal.aborted) return;
         setData(d);
@@ -39,7 +41,7 @@ export function useDashboard(asOf: string) {
       },
     );
     return () => controller.abort();
-  }, [asOf, nonce]);
+  }, [query, nonce]);
 
   return { data, error, reload: () => setNonce((n) => n + 1) };
 }

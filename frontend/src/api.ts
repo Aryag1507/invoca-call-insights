@@ -34,28 +34,53 @@ export interface ChannelRow extends RowStats {
   campaigns: CampaignRow[];
 }
 
-/** Response of `/api/dashboard`: figures for exactly one clock instant. */
+/** One volume bucket: calls in a local wall-clock hour or day. `partial` means the bucket is not fully inside the data. */
+export interface Bucket {
+  start: string;
+  calls: number;
+  partial: boolean;
+}
+
+/** Calls per local-time bucket. */
+export interface Timeseries {
+  granularity: string;
+  buckets: Bucket[];
+}
+
+/** Response of `/api/dashboard`: figures for exactly one clock instant and one set of filters. */
 export interface Dashboard {
   asOf: string;
   kpis: Kpis;
   channels: ChannelRow[];
+  timeseries: Timeseries;
 }
 
-/** The part of `/api/meta` the page uses: the clock bounds as ISO instants. */
+/** A catalog campaign, for the campaign filter. */
+export interface CampaignInfo {
+  id: string;
+  name: string;
+  channel: string;
+}
+
+/** The part of `/api/meta` the page uses: the clock bounds, the span of call starts, and the filter choices. */
 export interface Meta {
   clock: { min: string; max: string; default: string };
+  /** Latest call start; the "Last 7 days" and "All time" presets anchor here once the clock is past it. */
+  dataEnd: string;
+  channels: string[];
+  campaigns: CampaignInfo[];
 }
 
-/** Loads the clock bounds. Throws on a non-2xx response. */
+/** Loads the clock bounds and filter choices. Throws on a non-2xx response. */
 export async function fetchMeta(signal: AbortSignal): Promise<Meta> {
   const res = await fetch("/api/meta", { signal });
   if (!res.ok) throw new Error(`Meta request failed (${res.status})`);
   return res.json();
 }
 
-/** Loads the dashboard at `asOf` (an ISO instant). The caller can cancel with `signal`. Throws on a non-2xx response. */
-export async function fetchDashboard(asOf: string, signal: AbortSignal): Promise<Dashboard> {
-  const res = await fetch(`/api/dashboard?asOf=${encodeURIComponent(asOf)}`, { signal });
+/** Loads the dashboard for a query string built by `buildQuery`. The caller can cancel with `signal`. Throws on a non-2xx response. */
+export async function fetchDashboard(query: string, signal: AbortSignal): Promise<Dashboard> {
+  const res = await fetch(`/api/dashboard?${query}`, { signal });
   if (!res.ok) throw new Error(`Dashboard request failed (${res.status})`);
   return res.json();
 }

@@ -38,8 +38,8 @@ function StatCells({ row, mode }: { row: RowStats; mode: ViewMode }) {
  * Outcomes by channel. Each row shows the call total, a count (or percent of the row's calls) for all six outcome
  * states, pending included, then the booked rate beside the qualified-or-better rate, the two measures of which sources
  * bring in good calls, and booked revenue. Clicking a channel expands its campaigns, with an "Unattributed" row for
- * calls that have no campaign. A campaign with no calls stays listed, muted and labelled "No calls", so it never looks
- * like the campaign is missing. The call total and the two rates can be sorted.
+ * calls that have no campaign. A channel or campaign with no calls stays listed, muted and labelled "No calls", so it
+ * never looks like it is missing. The call total and the two rates can be sorted.
  */
 export function ChannelOutcomes({ channels }: { channels: ChannelRow[] }) {
   const [mode, setMode] = useState<ViewMode>("counts");
@@ -81,11 +81,12 @@ export function ChannelOutcomes({ channels }: { channels: ChannelRow[] }) {
           {sortRows(channels, sort).map((ch) => {
             const expanded = open.has(ch.channel);
             return [
-              <tr key={ch.channel}>
+              <tr key={ch.channel} className={ch.calls === 0 ? "empty" : undefined}>
                 <th scope="row">
                   <button type="button" className="expander" aria-expanded={expanded} onClick={() => toggle(ch.channel)}>
                     <span aria-hidden="true">{expanded ? "▾" : "▸"}</span> <span>{channelLabel(ch.channel)}</span>
                   </button>
+                  {ch.calls === 0 && <span className="no-calls">No calls</span>}
                 </th>
                 <StatCells row={ch} mode={mode} />
               </tr>,
