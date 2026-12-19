@@ -1,19 +1,30 @@
 # Call Insights Dashboard
 
-A dashboard that shows a marketing manager which channels and campaigns produce valuable inbound calls. It covers 5,000 calls from three CSV files: outcomes by channel and campaign, call volume over time, a live activity feed, and estimated cost per booking.
+## Decision summary
 
-- **Backend:** Java 21, Spring Boot, in-memory H2. Two read-only endpoints.
-- **Frontend:** React, TypeScript, Vite, Recharts. One page.
-- **Correctness:** every headline number is re-derived from the raw CSVs by an independent script.
+**What I built.** A single-page dashboard that shows a marketing manager which channels and campaigns bring in valuable calls. It shows outcomes by channel with a campaign drill-down, call volume over time in each office's local time, a live activity feed, and estimated cost per booking. The data ends in October, so "real-time" is a replay: a clock moves through the data, and every panel updates as new calls and late outcomes arrive. The backend is Java and Spring Boot with an in-memory H2 database and two endpoints; the frontend is React.
+
+**Key trade-offs.**
+
+- **Booked + qualified as "calls that matter".** A qualified lead is a real prospect the team can follow up on, so a source that brings them in is doing its job even if the booking comes later. Cost: not every qualified lead converts, so the booked rate is shown alongside.
+- **Every version of each call kept, current one picked at query time.** The replay needs the history. Cost: more work on every request.
+- **One request for every panel.** The panels can't disagree. Cost: the whole snapshot is recomputed on every tick.
+- **Cost per booking estimated from daily budgets.** Actual spend isn't in the data. Cost: it overstates cost for any campaign that underspends; it's labelled as an estimate.
+
+**With more time.** Real spend data, an outcome chart, caching the reference data, Postgres for persistent storage, and server push for a genuinely live feed.
+
+**Intentionally left out.** Features based on caller identity, because the caller hashes don't behave like real people. A table for invalid rows, because the data validated clean. Auth, Docker and CI.
+
+**AI spend.** $95.70, the sum of `/cost`.
 
 ## Contents
 
-1. [Run it](#run-it)
-2. [Design](#design)
-3. [API contracts](#api-contracts)
-4. [Architecture trade-offs](#architecture-trade-offs)
+1. [Decision summary](#decision-summary)
+2. [Run it](#run-it)
+3. [Design](#design)
+4. [API contracts](#api-contracts)
 5. [Verification](#verification)
-6. [Limitations and next steps](#limitations-and-next-steps)
+6. [Limitations](#limitations)
 7. [AI use](#ai-use)
 
 ## Run it
@@ -31,7 +42,7 @@ cd frontend && npm install && npm run dev
 
 Open <http://localhost:5173>. The page opens on **Last 7 days**. Select **All time** for the full 5,000 calls and $432,894 of booked revenue.
 
-**The clock.** The data ends on 2026-10-30, so a live "now" would show nothing. The dashboard instead replays history on a clock that starts at the end of the data. Press play to advance it, change the speed, or scrub or type a time to go back. Every panel follows the clock without a reload. Paused, it is a static report.
+**The clock** starts at the end of the data. Press play to advance it, change the speed, or scrub or type a time to go back. Every panel follows the clock without a reload. Paused, it is a static report.
 
 ## Design
 
@@ -133,36 +144,6 @@ Example: `/api/dashboard?asOf=2026-11-01T13:33:15Z&from=2026-10-24T00:00:00Z&gra
 - Event times are UTC instants, which the client formats in each office's zone. Only bucket keys are local, and `partial` marks a bucket cut off by the range or the clock.
 - Bad input returns `400` with a message. For example, `?outcome=bogus` returns `{"error":"unknown outcome: bogus (allowed: [booked, qualified_lead, ...])"}`.
 
-## Architecture trade-offs
-
-Each entry lists what was chosen, what it buys, what it costs and when to revisit. Code-level choices are in [DECISIONS.md](DECISIONS.md).
-
-### 1. In-memory H2 instead of Postgres
-- **Gain:** zero setup, typed timestamps and window functions, and isolated tests. The SQL stays portable.
-- **Cost:** data reloads at every start, and it is one process with nothing persisted.
-- **Revisit:** when data must persist or more than one user is involved. The SQL is written to be portable, so the move is a driver and schema change, not a rewrite.
-
-### 2. One `/api/dashboard` response for every panel
-- **Gain:** the KPIs, channel table, chart and feed always describe the same instant and the same filters. They cannot disagree, and the client has one request to manage.
-- **Cost:** every tick recomputes the whole snapshot. Measured locally, the all-time response is about 107 KB and takes 80 to 185 ms.
-- **Revisit:** when payloads grow. Split into per-panel endpoints, or aggregate in SQL.
-
-### 3. Stateless server with a replayable clock on the client
-- **Gain:** the clock is just a parameter (`asOf`), so any request is reproducible, there are no sessions, and tests drive time directly. The data ends in October 2026, so a live "now" would be empty. Replaying history lets late outcomes appear as the clock moves, and pausing gives a static report.
-- **Cost:** the client polls, with one request per tick. It is a replay, so someone expecting streaming sees history.
-- **Revisit:** with a live feed, use real time and server push (SSE or WebSocket).
-
-### 4. Keep every call version and resolve the current one per request
-- **Gain:** the clock needs history. Without it, "as of" could not be answered.
-- **Cost:** each request runs a window function over all 5,411 rows.
-- **Revisit:** at larger volume, materialize the current state.
-
-### 5. Manual UI checks instead of browser automation
-- **Why:** browser automation costs more than it adds for a single-page, read-only dashboard.
-- **Gain:** the effort went where the risk is, the numbers. The backend tests assert literal figures on the real CSVs, and the independent script re-derives them. The UI logic that can be unit-tested is: formatting, query building, the clock and sorting.
-- **Cost:** the wiring between panels and the API has no automated regression net. The UI was checked by hand in the running app.
-- **Revisit:** after the MVP, add a browser smoke test: load, play, filter.
-
 ## Verification
 
 ```bash
@@ -176,22 +157,21 @@ python3 scripts/profile_data.py data        # must end with "All AC checks passe
 
 **Not covered.**
 - The script and the app share one reading of the rules, as noted above.
+- No browser automation. The wiring between the panels and the API was checked by hand in the running app.
 - Mutation checks, where a rule is broken on purpose to see a test fail, were run by subagents. The results were not saved, so they cannot be repeated from this repository.
 - AI review agents with no memory of the build reviewed parts of the code. Their findings were checked, not taken as given. They do not replace a human review.
 
-## Limitations and next steps
+## Limitations
 
 - It replays history and does not take a live feed.
 - Cost per booking and ROAS are only as good as the full-budget assumption.
 - Outcomes by channel are shown as a table, with no chart.
-- Each request recomputes from up to 5,000 rows in memory. This is fine here and is the first thing to change at scale.
-- Not built: auth, Docker, CI, push updates and browser end-to-end tests.
-- Next: real spend data, an outcome chart, breakdowns by agent and office, and persistent storage.
+- Each request recomputes from up to 5,000 rows in memory. Measured locally, the all-time response is about 107 KB and takes 80 to 185 ms. This is fine here and is the first thing to change at scale.
+
+What was left out on purpose, and what comes next, is in the decision summary.
 
 ## AI use
 
 Built with Claude Code. The workflow below shows how the work was split between the models and the human.
 
-![AI-assisted development workflow](docs/workflow.png)
-
-**Total AI spend: 92.42 USD**
+![AI-driven development workflow](docs/workflow.png)
