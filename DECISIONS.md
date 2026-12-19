@@ -42,6 +42,3 @@ Instead of tests that only re-run the app's own logic. `scripts/profile_data.py`
 
 **D-13 Deliberately not built: caller-based features, quarantine table, browser E2E tests**
 The caller hash doesn't behave like a person (834 of 2,040 callers hit more than one office). The data validated clean, so a quarantine table would be empty; we log violation counts and fail tests instead. Browser automation costs more than it adds here; UI checks are manual with screenshots. Revisit after the MVP.
-
-## Pending
-- Node upgrade to 22 happens in milestone M1.

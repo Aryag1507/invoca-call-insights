@@ -19,7 +19,7 @@ import tools.jackson.databind.ObjectMapper;
 /**
  * Compares the app with golden.json, which scripts/profile_data.py computes from the raw CSVs with pandas.
  * Covers AC-01.6 (no double count), AC-01.3/01.4 and AC-04.2 at every 6h asOf, plus per-channel counts at
- * sampled asOf values. The per-campaign part of the golden file is asserted from M3, when campaign rows exist.
+ * sampled asOf values. Per-campaign counts are checked against the same samples.
  */
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -95,4 +95,33 @@ class GoldenGridTest {
             }
         }
     }
+    @Test
+    void perCampaignCountsMatchAtSampledAsOf() throws Exception {
+        for (JsonNode s : golden.get("samples")) {
+            String asOf = s.get("asOf").asText();
+            // Unattributed rows appear under several channels; the golden file holds them as one total.
+            java.util.Map<String, int[]> seen = new java.util.HashMap<>();
+            java.util.Map<String, int[]> outcomeTotals = new java.util.HashMap<>();
+            for (JsonNode ch : dashboard(asOf).get("channels")) {
+                for (JsonNode c : ch.get("campaigns")) {
+                    String key = c.get("campaignId").isNull() ? "unattributed" : c.get("campaignId").asText();
+                    int[] counts = outcomeTotals.computeIfAbsent(key, k -> new int[OUTCOMES.size()]);
+                    for (int i = 0; i < OUTCOMES.size(); i++) counts[i] += c.get("outcomes").get(OUTCOMES.get(i)).asInt();
+                    seen.computeIfAbsent(key, k -> new int[1])[0] += c.get("calls").asInt();
+                }
+            }
+            for (var e : s.get("campaigns").properties()) {
+                assertEquals(e.getValue().get("calls").asInt(), seen.get(e.getKey())[0], e.getKey() + " calls at " + asOf);
+                for (int i = 0; i < OUTCOMES.size(); i++) {
+                    assertEquals(e.getValue().get("outcomes").get(OUTCOMES.get(i)).asInt(), outcomeTotals.get(e.getKey())[i],
+                            e.getKey() + " " + OUTCOMES.get(i) + " at " + asOf);
+                }
+            }
+            // A campaign the golden file omits had no calls yet: the app must show it with zero calls.
+            for (String key : seen.keySet()) {
+                if (!s.get("campaigns").has(key)) assertEquals(0, seen.get(key)[0], key + " should have no calls at " + asOf);
+            }
+        }
+    }
+
 }

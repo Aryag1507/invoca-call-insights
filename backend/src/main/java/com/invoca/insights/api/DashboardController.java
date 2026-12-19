@@ -3,6 +3,7 @@ package com.invoca.insights.api;
 import com.invoca.insights.metrics.CallState;
 import com.invoca.insights.metrics.Metrics;
 import com.invoca.insights.store.CallStateRepository;
+import com.invoca.insights.store.CatalogRepository;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.DateTimeException;
@@ -27,13 +28,15 @@ public class DashboardController {
      * @param kpis     headline figures over every call that exists at {@code asOf}
      * @param channels per-channel outcome counts, largest channel first
      */
-    public record Dashboard(Instant asOf, Metrics.Kpis kpis, List<Metrics.ChannelCounts> channels) {}
+    public record Dashboard(Instant asOf, Metrics.Kpis kpis, List<Metrics.ChannelRow> channels) {}
 
     private final CallStateRepository calls;
+    private final CatalogRepository catalog;
 
     /** Wired by Spring. */
-    public DashboardController(CallStateRepository calls) {
+    public DashboardController(CallStateRepository calls, CatalogRepository catalog) {
         this.calls = calls;
+        this.catalog = catalog;
     }
 
     /**
@@ -48,7 +51,9 @@ public class DashboardController {
     public Dashboard dashboard(@RequestParam(name = "asOf", required = false) String asOfText) {
         Instant asOf = asOfText == null ? calls.maxUpdatedAt() : parseInstant("asOf", asOfText);
         List<CallState> state = calls.currentState(asOf);
-        return new Dashboard(asOf, Metrics.kpis(state), Metrics.byChannel(state));
+        List<Metrics.CampaignInfo> campaigns = catalog.campaigns().stream()
+                .map(c -> new Metrics.CampaignInfo(c.id(), c.name(), c.channel())).toList();
+        return new Dashboard(asOf, Metrics.kpis(state), Metrics.byChannel(state, campaigns));
     }
 
     /** Parses an ISO-8601 instant with a zone and normalises it to UTC; anything else is a client error. */

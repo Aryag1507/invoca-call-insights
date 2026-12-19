@@ -13,11 +13,25 @@ export interface Kpis {
   bookedRevenue: number;
 }
 
-/** One marketing channel: its call total and a count for each of the six outcome states. */
-export interface ChannelRow {
-  channel: string;
+/** The figures every table row carries, whether it is a channel or a campaign. */
+export interface RowStats {
   calls: number;
   outcomes: Record<Outcome, number>;
+  bookedRate: number | null;
+  qualifiedOrBetterRate: number | null;
+  bookedRevenue: number;
+}
+
+/** One campaign inside a channel. `campaignId` is null for the "Unattributed" row (calls with no campaign). */
+export interface CampaignRow extends RowStats {
+  campaignId: string | null;
+  name: string;
+}
+
+/** One marketing channel with its campaigns; the campaign rows add up to the channel. */
+export interface ChannelRow extends RowStats {
+  channel: string;
+  campaigns: CampaignRow[];
 }
 
 /** Response of `/api/dashboard`: figures for exactly one clock instant. */
