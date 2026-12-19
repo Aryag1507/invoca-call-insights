@@ -16,12 +16,12 @@ React (Vite, TS, Recharts) --/api (Vite proxy)--> Spring Boot --JdbcTemplate--> 
 ```
 Repo layout: `backend/` (single Maven module), `frontend/`, `data/` (never modified), `scripts/`, root docs, `README.md` (M7). No external systems. The README architecture diagram derives from this section.
 
-**Backend packages:** `load` (CsvLoader, DataValidator), `store` (CallStateRepository, which also reads the feed through the same filtered current-state scope, and CatalogRepository), `metrics` (pure functions: outcome counts, rates, efficiency, local-time bucketing, maturity; no Spring), `api` (MetaController, DashboardController, DTO records, error handler).
+**Backend packages:** `load` (CsvLoader, DataValidator), `store` (CallStateRepository, which also reads the feed through the same filtered current-state scope, and CatalogRepository), `metrics` (pure functions: outcome counts, rates, efficiency, local-time bucketing; no Spring), `api` (MetaController, DashboardController, DTO records, error handler).
 
 **Data layer.** Tables: `call_versions(row_seq PK, call_id, started_at, ended_at, duration_seconds, caller_hash, tracking_number, campaign_id NULL, channel, location_id, answered, outcome NULL, revenue NUMERIC(10,2) NULL, agent_id NULL, updated_at, is_first_version, is_resolution_version)`, `campaigns`, `locations`. Timestamps are `TIMESTAMP WITH TIME ZONE` in UTC; empty string becomes NULL; all 5,411 rows are kept.
 - **Event flags.** `is_first_version` and `is_resolution_version` are computed once at load with window functions ordered by `(updated_at, row_seq)`. A call's versions become visible in that order, so the flags do not depend on `asOf`. `is_resolution_version` = the first version with a non-null outcome, on a call whose first version has a NULL outcome.
 - **Current state (BR-1).** `ROW_NUMBER() OVER (PARTITION BY call_id ORDER BY updated_at DESC, row_seq DESC)` over rows with `updated_at <= :asOf`, keep rn = 1. All filters apply AFTER dedup, on the current state.
-- **SQL vs Java.** SQL does dedup + filtering and returns the matching current-state rows (at most 5,000). Java `metrics` does counting, rates, spend, bucketing and maturity. One filter path feeds every panel (AC-05.2). Scaling (SQL aggregation, Postgres) goes in the decision summary.
+- **SQL vs Java.** SQL does dedup + filtering and returns the matching current-state rows (at most 5,000). Java `metrics` does counting, rates, spend and bucketing. One filter path feeds every panel (AC-05.2). Scaling (SQL aggregation, Postgres) goes in the decision summary.
 - **Types.** Money is `BigDecimal`. Counts are ints, rates are unrounded doubles, the UI formats. Cost per booking is rounded HALF_UP to 2 dp server-side. `asOf`, `from`, `to` are bound as `Instant`/`OffsetDateTime`, and `user.timezone=UTC` is set in tests and at app start.
 
 **Loader and validator.** commons-csv, loaded in `afterPropertiesSet` of the loader bean so every row is in before the web server accepts a request (an `ApplicationRunner` runs after the server is up and served partial data); an empty `calls.csv` aborts startup; `app.data-dir` defaults to `../data` (Maven runs from `backend/`). CSVs are opened read-only. `DataValidator` runs the REQ-12 checks and returns `Map<check, violationCount>`; counts are logged (WARN if > 0) and startup is not blocked. Check definitions:
@@ -29,7 +29,7 @@ Repo layout: `backend/` (single Maven module), `frontend/`, `data/` (never modif
 - *no regression* across versions ordered by `(updated_at, row_seq)`: a non-empty outcome never becomes empty or different, revenue never disappears or changes amount. (An "`updated_at` never decreases" clause was dropped: ordering by `updated_at` makes it impossible to fail.) Violations are counted per call for `fixed_fields`, per adjacent version pair for `no_regression`, and per row for the rest.
 - `answered=false` implies outcome in (`missed`, `voicemail`); `answered=true` implies a non-empty `agent_id`; revenue only on `booked`; `duration_seconds = ended_at - started_at`; every `campaign_id` (when non-empty) and `location_id` resolves; `marketing_channel` equals the campaign's channel.
 
-**Frontend.** One page, no router, no state library. `useDashboard(params)` fetches with AbortController (latest request wins). `useClock` holds `asOf`, `playing`, `speed`. Components: ClockBar (play/pause, speed, scrubber, date and time picker), FilterBar (range presets, channel, campaign, outcome), KpiStrip, ChannelOutcomes (stacked bar plus table: counts/% toggle, sort, expandable campaign rows with efficiency columns), VolumeChart, ActivityFeed, MaturityNote. Charts follow the dataviz skill.
+**Frontend.** One page, no router, no state library. `useDashboard(params)` fetches with AbortController (latest request wins). `useClock` holds `asOf`, `playing`, `speed`. Components: ClockBar (play/pause, speed, scrubber, date and time picker), FilterBar (range presets, channel, campaign, outcome), KpiStrip, ChannelOutcomes (stacked bar plus table: counts/% toggle, sort, expandable campaign rows with efficiency columns), VolumeChart, ActivityFeed. Charts follow the dataviz skill.
 
 **Dev run.** Two processes: `JAVA_HOME=<jdk21> ./mvnw spring-boot:run` in `backend/` (port 8080) and `npm run dev` in `frontend/` (port 5173, proxies `/api`).
 
@@ -45,7 +45,7 @@ Repo layout: `backend/` (single Maven module), `frontend/`, `data/` (never modif
 
 **`GET /api/dashboard`** params: `asOf` (default `clock.max`); `from` (inclusive) and `to` (exclusive), both `started_at` instants, **absent = unbounded (all time)**; repeatable `channel`, `campaign` (id or `unattributed`), `outcome` (booked, qualified_lead, not_qualified, missed, voicemail, pending); `granularity` = `hour|day` (default `hour`); `feedLimit` (default 50, max 200).
 ```
-{ asOf, range:{from,to}, maturing,
+{ asOf, range:{from,to},
   kpis:{calls, bookedCount, answerRate, bookedRate, qualifiedOrBetterRate, bookedRevenue},
   channels:[{channel, calls, outcomes:{booked,qualified_lead,not_qualified,missed,voicemail,pending},
              bookedRate, qualifiedOrBetterRate, bookedRevenue, spend, costPerBooking, roas,
@@ -54,16 +54,15 @@ Repo layout: `backend/` (single Maven module), `frontend/`, `data/` (never modif
   feed:[{type, eventTime, callId, startedAt, durationSeconds, locationId, officeName, timezone,
          channel, campaignId|null, campaignName|null, outcome /*"pending" if unknown*/, revenueUsd|null}] }
 ```
-`null` = n/a (rates with 0 calls; cost per booking and ROAS with 0 spend or 0 bookings). Event times are UTC instants; the client formats them in the office `timezone`. Only bucket keys are local on the server.
+`null` = n/a (rates with 0 calls; cost per booking with 0 spend or 0 bookings; ROAS with 0 spend, and ROAS is 0 with spend but no revenue). Event times are UTC instants; the client formats them in the office `timezone`. Only bucket keys are local on the server.
 Errors: `400 {error}` for unparseable instants, unknown enum values, `from > to`. Any parseable `asOf` is accepted, including before the first version (0 calls) or after the last.
 
-**UI default range.** The UI defaults to the **Last 7 days** preset, with **All time** alongside. A preset is rolling: it recomputes as the clock moves. Anchor `a = min(asOf, dataEnd)`; "Last 7 days" sends `from = a - 7d`, `to = a + 1s`; "All time" sends no `from` and `to = a + 1s`. Because the UI always sends `to`, a finished dataset never shows a false "maturing" note. The volume chart starts hourly for ranges of 14 days or less and daily otherwise; a manual Hourly/Daily choice holds until the range changes.
+**UI default range.** The UI defaults to the **Last 7 days** preset, with **All time** alongside. A preset is rolling: it recomputes as the clock moves. Anchor `a = min(asOf, dataEnd)`; "Last 7 days" sends `from = a - 7d`, `to = a + 1s`; "All time" sends no `from` and `to = a + 1s`. The volume chart starts hourly for ranges of 14 days or less and daily otherwise; a manual Hourly/Daily choice holds until the range changes.
 
 ## 4. Rules fixed in the plan
 - **Feed.** Events: `call_received` = `is_first_version` rows, `outcome_resolved` = `is_resolution_version` rows, each with `updated_at <= asOf`. Each row displays the call's current state; the date, channel/campaign and outcome filters test that current state. Order `eventTime desc, callId desc`, then `LIMIT`. Consequence (amends AC-07.5): with an outcome filter on, a call that starts to match brings its older "Call received" row in below newer rows. The "Outcome resolved" row still lands on top. Events with the same time order by call id descending, then event type descending (a resolution before a received). A consequence of testing the current state: with `outcome=pending`, a call's rows disappear once it resolves.
 - **Clock.** Client timer, one request per tick, the next tick scheduled after the previous response. Speed 1h / 6h / 24h of data per second (default 6h, full replay about 4 minutes). Scrubber step 1h and its end snaps to `clock.max`. A date and time picker (UTC, to the minute) sets the clock and rejects values outside `[clock.min, clock.max]` with a message, leaving the clock where it was (AC-08.4). The clock label is shown in plain UTC words with the weekday.
 - **Spend.** Window = `[from ?? dataStart, min(to ?? asOf, asOf)]`, days = seconds/86400, clamped at 0 (so `asOf < from` gives n/a). The date range sets the window; channel/campaign filters select which campaigns count; the outcome filter changes bookings only. Campaigns with no calls still count their budget. Unattributed calls add to neither spend nor bookings.
-- **Maturity.** `maturing` = `asOf - min(to ?? asOf, asOf) <= 3 days`, boundary inclusive, computed server-side (AC-11).
 - **Drill-down.** Each channel lists every catalog campaign of that channel (a campaign with no calls stays as a muted row labelled "No calls", with n/a rates, so a campaign that spends but gets no calls is visible), plus an "Unattributed" row only when unattributed calls exist. Campaign rows add up to the channel; channel and campaign rows carry the same fields. The UI sorts by calls, booked rate or qualified-or-better rate (n/a last, Unattributed pinned last).
 - **Local buckets (BR-7).** Each call is bucketed by its office's `java.time` zone. Bucket keys are local wall-clock hour or day. Keys are zero-filled between the smallest and largest key of the matching calls and of the range edges, so the bucket sum always equals the filtered call total (AC-06.3). The range edges are read in office local time (start in the westernmost zone, end, exclusive, in the easternmost), so a range ending just after the last call never adds a local day that has not happened in any office.
 - **Partial buckets.** A bucket is `partial` if, in ANY office zone, its local interval starts before `dataStart` or `from`, or ends after `asOf` or `to`. A `to` at or past the last call start (`dataEnd`) is not a cut, so the All time preset does not hatch the final day. At FINAL this flags 2026-08-31 (5 calls) and not 2026-10-29.
@@ -76,7 +75,7 @@ Layers: **U** pure-Java unit tests (metrics, bucketing, validator, hand-built fi
 - The same script also computes filter combinations (including an empty result) and hourly and daily **local-time buckets** from the raw CSVs, and asserts them. The identical numbers are written into the Java `A` tests (`FilterCombinationsTest`, `LocalTimeBucketsTest`), so re-running the script re-derives them.
 - AC-01.6 (no call counted twice) is an `A` test over every 6-hour instant that compares the API total with a plain `COUNT(DISTINCT call_id)` in the database.
 - The literal AC numbers are also hard-coded in `A` tests, with the AC id in the test name.
-- Partial buckets, maturity and spend edge cases use `U` fixtures.
+- Partial buckets and spend edge cases use `U` fixtures.
 - **Hand-verified anchors from raw rows**: `c_000021` has two rows in `data/calls.csv`: pending with `updated_at` 2026-10-07T22:23:33Z, then `booked`, 179.00, `updated_at` 2026-10-10T18:55:34Z. This supports AC-01.3 and AC-07.2 independently of the script.
 - **Residual risk (stated):** the script and the app share the author's reading of the business rules. The independent numbers catch implementation bugs, not a wrong rule. The rules were approved with the spec.
 
@@ -90,9 +89,9 @@ Layers: **U** pure-Java unit tests (metrics, bucketing, validator, hand-built fi
 | M3 | **Calls that matter and drill-down.** Qualified-or-better rate and booked rate per channel, counts/% toggle, sort. Campaign rows plus Unattributed. | AC-02.3, 03.*, 09.* | AC rates match; drill-down sums to channel. |
 | M4 | **Filters and volume.** FilterBar with presets, shared filter path, empty state, local buckets, hour/day switch, partial marking. | AC-04.2 (filters), 05.*, 06.* | Every panel obeys one filter state; bucket sum equals total; filter and bucket numbers match the independent computation. |
 | M5 | **Activity feed.** | AC-07.* | New rows appear on top while playing; the 311 resolved events match the independent count. |
-| M6 | **Efficiency and maturity.** Spend, cost per booking, ROAS, n/a handling, "recent days still maturing" note. | AC-10.*, 11.* | W60 figures match the independent computation. |
+| M6 | **Efficiency.** Spend, cost per booking, ROAS, n/a handling. | AC-10.* | W60 figures match the independent computation. |
 | M7 | **Delivery.** README (prerequisites, run steps, architecture diagram, decision summary, AI spend and how measured, testing honesty). History and secrets scan. Fresh-clone dry run in `/tmp`. | AC-13.* | Fresh clone shows the dashboard. |
-Cut order if time runs out (SPEC ranking, last first): maturity (REQ-11), efficiency (REQ-10), drill-down (REQ-09), feed (REQ-07), volume (REQ-06).
+Cut order if time runs out (SPEC ranking, last first): efficiency (REQ-10), drill-down (REQ-09), feed (REQ-07), volume (REQ-06).
 
 ## 7. REQ to milestone to test map
 Test names are for the `A`, `U`, `V` layers; `M` = manual checklist item.
@@ -142,7 +141,6 @@ Test names are for the `A`, `U`, `V` layers; `M` = manual checklist item.
 | 10.4 | M6 | A `zeroBudgetCampaignsAndOrganicDirectChannelsAreNull`; V renders "n/a" |
 | 10.5 | M6 | U `spendScalesWithWindow` (30 d = half of 60 d); U `asOfBeforeFromGivesNa` |
 | 10.6 | M6 | U `unattributedAddsNeitherSpendNorBookings` |
-| 11.1, 11.2 | M6 | U `maturingBoundary` (exactly 3 d maturing; 3 d + 1 s absent); V note shown/hidden |
 | 12.1 | M2 | U one corruption test per check, with the fixed-fields and regression definitions from section 2 |
 | 12.2 | M2 | A validator returns 0 violations on real data; A captured log contains one count line per check |
 | 12.3 | M2 | U each corruption test expects >= 1 violation |
@@ -151,14 +149,13 @@ Test names are for the `A`, `U`, `V` layers; `M` = manual checklist item.
 | 13.2 | M7 | M scan history and tree for the brief and secret patterns; `.gitignore` review |
 | 13.3 | M7 | M README sections present |
 
-REQ coverage: REQ-01 M1/M2; 02 M1/M3; 03 M3; 04 M1/M2/M4; 05 M4; 06 M4; 07 M5; 08 M2; 09 M3; 10 M6; 11 M6; 12 M2; 13 M7.
+REQ coverage: REQ-01 M1/M2; 02 M1/M3; 03 M3; 04 M1/M2/M4; 05 M4; 06 M4; 07 M5; 08 M2; 09 M3; 10 M6; 12 M2; 13 M7.
 
 ## 8. Risks
 - H2 `TIMESTAMP WITH TIME ZONE` parsing and ordering: covered by AC-01.x tests in M1/M2.
 - JDK 26 as the Maven default: fixed by `JAVA_HOME` and the wrapper's README note.
 - Clock tick load (5k rows per request): expected a few ms; measure in M2.
 - Recharts defaults read poorly: apply the dataviz skill.
-- `maturing` follows AC-11 literally for an explicit `to` past `dataEnd`; the UI avoids this by always sending `to = min(asOf, dataEnd) + 1s`.
 
 ## 9. Not doing
 Auth, Docker, CI service, JPA/ORM, Redux, browser E2E automation, quarantine table, SSE/WebSocket push, caching, pagination beyond `feedLimit`, the Maven enforcer plugin and strict Node engine checks.

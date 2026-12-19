@@ -34,11 +34,10 @@ Ranking is priority order, highest first.
 | 8 | REQ-07 | Activity feed | Brief (suggested) |
 | 9 | REQ-09 | Campaign drill-down | Ours |
 | 10 | REQ-10 | Cost per booking and ROAS | Ours |
-| 11 | REQ-11 | Maturity indicator | Ours |
 | (cross-cutting) | REQ-12 | Data validation | Ours |
 | (cross-cutting) | REQ-13 | Reproducible and safe delivery | Brief / workflow |
 
-**Post-MVP (not built; listed in the decision summary):** quarantine table, location and agent views, hour-of-day heatmap, missed-call recovery, caller-based features.
+**Post-MVP (not built; listed in the decision summary):** quarantine table, a "recent days still maturing" indicator, location and agent views, hour-of-day heatmap, missed-call recovery, caller-based features.
 
 ## 3. Data findings
 
@@ -81,7 +80,7 @@ Span: `started_at` 2026-09-01T00:39:12Z to 2026-10-30T02:22:51Z; `updated_at` ma
 - **BR-8 Efficiency.**
   - `spend = daily_budget_usd x window length in days`, where the window ends at `min(to, asOf)`. It is a budget-based estimate and is labeled so.
   - `cost per booking = spend / attributed bookings` (**primary**). `ROAS = attributed booked revenue / spend` (**secondary**).
-  - Spend of $0, or zero bookings, gives **n/a**, never $0 or infinity.
+  - Spend of $0 gives **n/a** for both figures (there is nothing to divide by). Zero bookings gives **n/a** for cost per booking, and a ROAS of 0.00x when there is spend. Neither is ever infinity.
 - **BR-9 Metric definitions** (current-state calls matching the filters): answer rate = answered / calls; booked rate = booked / calls; qualified-or-better rate = (booked + qualified_lead) / calls; outcome share = outcome calls / calls.
 - **BR-10 Activity feed.** The feed is a stream of **events**, newest first by event time. Events with the same time are ordered by `call_id`, highest first, then by event type (**Outcome resolved** before **Call received**). Event time is always the moment the system recorded the event (`updated_at`), so new events always arrive at the top as the clock advances. Two event types:
   - **Call received:** event time = `updated_at` of the call's first version, which is when the call exists as of the clock (BR-1): a median ~15s after the call ends, never more than 30s. The row also shows the call's `started_at`. It shows the call's current state (BR-1), so a pending call updates in place when its outcome resolves.
@@ -161,10 +160,6 @@ Span: `started_at` 2026-09-01T00:39:12Z to 2026-10-30T02:22:51Z; `updated_at` ma
 - **AC-10.4** `cmp_08`, `cmp_09`, and the organic and direct channels show **n/a**, not $0 or infinity.
 - **AC-10.5** Spend scales with the window: a 30-day window has half the spend of a 60-day window for the same campaign.
 - **AC-10.6** Unattributed calls contribute to neither spend nor bookings in these figures.
-
-### REQ-11 Maturity indicator
-- **AC-11.1** When the range ends within 3 days of `asOf`, the page shows "recent days still maturing" next to outcome and efficiency figures (F3).
-- **AC-11.2** The indicator is absent when the range ends more than 3 days before `asOf`.
 
 ### REQ-12 Data validation
 - **AC-12.1** On load, the system checks: fixed fields never change across versions of a call; versions never regress; `answered=false` implies `missed`/`voicemail`; `answered=true` implies an agent; revenue only on `booked`; `duration_seconds = ended_at - started_at`; every `campaign_id` and `location_id` resolves; channel matches the campaign's channel.

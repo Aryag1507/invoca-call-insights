@@ -104,11 +104,11 @@ public class DashboardController {
         List<Metrics.CampaignInfo> campaigns = catalogCampaigns.stream()
                 .filter(c -> channelFilter.isEmpty() || channelFilter.contains(c.channel()))
                 .filter(c -> campaignFilter.isEmpty() || campaignFilter.contains(c.id()))
-                .map(c -> new Metrics.CampaignInfo(c.id(), c.name(), c.channel())).toList();
+                .map(c -> new Metrics.CampaignInfo(c.id(), c.name(), c.channel(), c.dailyBudgetUsd())).toList();
         List<CatalogRepository.Location> locations = catalog.locations();
         Map<String, ZoneId> zones = new HashMap<>();
         locations.forEach(l -> zones.put(l.id(), ZoneId.of(l.timezone())));
-        return new Dashboard(asOf, new Range(from, to), Metrics.kpis(state), Metrics.byChannel(state, campaigns),
+        return new Dashboard(asOf, new Range(from, to), Metrics.kpis(state), Metrics.byChannel(state, campaigns, Metrics.spendWindowSeconds(from, to, calls.minStartedAt(), asOf)),
                 Metrics.volume(state, granularity, zones, from, to, calls.minStartedAt(), calls.maxStartedAt(), asOf),
                 feedRows(calls.feed(asOf, filter, feedLimit), locations, catalogCampaigns));
     }

@@ -1,6 +1,8 @@
 package com.invoca.insights.metrics;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
@@ -39,22 +41,62 @@ public final class Metrics {
     public record Kpis(int calls, int bookedCount, Double answerRate, Double bookedRate, Double qualifiedOrBetterRate,
                        BigDecimal bookedRevenue) {}
 
-    /** A campaign from the catalog, as far as counting needs to know it. */
-    public record CampaignInfo(String id, String name, String channel) {}
+    /** A campaign from the catalog, as far as counting needs to know it. The budget is a daily cap, not actual spend. */
+    public record CampaignInfo(String id, String name, String channel, BigDecimal dailyBudgetUsd) {}
 
     /**
      * One campaign inside a channel. {@code campaignId} is {@code null} for the "Unattributed" row (calls with no
      * campaign). Rates are {@code null} when the row has no calls.
+     *
+     * <p>{@code spend} is a budget-based estimate (daily budget times the days in the window). {@code costPerBooking}
+     * is {@code null} (n/a) with no spend or no bookings, and {@code roas} is {@code null} with no spend (it is 0.0 when
+     * there is spend but no revenue). Neither is ever infinity.
      */
     public record CampaignRow(String campaignId, String name, int calls, Map<String, Integer> outcomes,
-                              Double bookedRate, Double qualifiedOrBetterRate, BigDecimal bookedRevenue) {}
+                              Double bookedRate, Double qualifiedOrBetterRate, BigDecimal bookedRevenue,
+                              BigDecimal spend, BigDecimal costPerBooking, Double roas) {}
 
     /**
      * One marketing channel: call total, a count for each of the six outcome states (keys in {@link #OUTCOMES} order),
      * the two quality rates, booked revenue, and its campaigns. The campaign rows add up to the channel totals.
+     *
+     * <p>The efficiency figures use attributed calls only: {@code spend} is the sum of its campaigns' spend, and cost per
+     * booking and ROAS leave out the Unattributed row's bookings and revenue (no campaign means no budget to charge).
      */
     public record ChannelRow(String channel, int calls, Map<String, Integer> outcomes, Double bookedRate,
-                             Double qualifiedOrBetterRate, BigDecimal bookedRevenue, List<CampaignRow> campaigns) {}
+                             Double qualifiedOrBetterRate, BigDecimal bookedRevenue, BigDecimal spend,
+                             BigDecimal costPerBooking, Double roas, List<CampaignRow> campaigns) {}
+
+    private static final BigDecimal SECONDS_PER_DAY = BigDecimal.valueOf(86_400);
+
+    /**
+     * Length of the spend window in whole seconds: from the range start (or the first call when there is none) to the
+     * earlier of the range end (or the clock when there is none) and the clock. Never negative, so a clock before the
+     * range start gives an empty window and n/a efficiency.
+     */
+    public static long spendWindowSeconds(Instant from, Instant to, Instant dataStart, Instant asOf) {
+        Instant start = from != null ? from : dataStart;
+        Instant end = to != null && to.isBefore(asOf) ? to : asOf;
+        return Math.max(0, Duration.between(start, end).getSeconds());
+    }
+
+    /** Spend and efficiency for a group of campaigns; see {@link #efficiency}. */
+    private record Efficiency(BigDecimal spend, BigDecimal costPerBooking, Double roas) {}
+
+    /**
+     * Estimated spend, cost per booking and ROAS from a budget-times-seconds total (spend is that total over 86,400).
+     * Cost per booking is rounded half up to the cent in one division, so the rounding is never applied twice. With no
+     * spend both figures are n/a (nothing to divide by). With spend but no bookings, cost per booking is n/a and ROAS is
+     * 0.0: money went out and none came back.
+     */
+    private static Efficiency efficiency(BigDecimal budgetTimesSeconds, int bookings, BigDecimal revenue) {
+        BigDecimal spend = budgetTimesSeconds.divide(SECONDS_PER_DAY, 2, RoundingMode.HALF_UP);
+        if (budgetTimesSeconds.signum() == 0) return new Efficiency(spend, null, null);
+        BigDecimal cost = bookings == 0 ? null
+                : budgetTimesSeconds.divide(SECONDS_PER_DAY.multiply(BigDecimal.valueOf(bookings)), 2, RoundingMode.HALF_UP);
+        double roas = revenue.multiply(SECONDS_PER_DAY).divide(budgetTimesSeconds, 12, RoundingMode.HALF_UP).doubleValue();
+        return new Efficiency(spend, cost, roas);
+    }
 
     /** Width of one volume bucket. */
     public enum Granularity {
@@ -128,9 +170,10 @@ public final class Metrics {
      * with no calls. Within each channel, every catalog campaign of that channel gets a row, even with no calls, so the
      * drill-down is complete. Calls with no campaign go to an
      * "Unattributed" row, listed last and only when such calls exist. Every outcome count is zero-filled, so the six
-     * counts always sum to the total.
+     * counts always sum to the total. Each row also carries estimated spend over {@code spendWindowSeconds} and the
+     * efficiency figures derived from it (campaigns with no calls still count their budget).
      */
-    public static List<ChannelRow> byChannel(List<CallState> calls, List<CampaignInfo> campaigns) {
+    public static List<ChannelRow> byChannel(List<CallState> calls, List<CampaignInfo> campaigns, long spendWindowSeconds) {
         Map<String, Tally> channels = new TreeMap<>();
         Map<String, Map<String, Tally>> byCampaign = new HashMap<>();
         for (CallState c : calls) {
@@ -142,21 +185,32 @@ public final class Metrics {
         // that is spending but getting no calls does not just disappear.
         for (CampaignInfo info : campaigns) channels.computeIfAbsent(info.channel(), k -> new Tally());
         List<ChannelRow> out = new ArrayList<>();
+        BigDecimal windowSeconds = BigDecimal.valueOf(spendWindowSeconds);
         channels.forEach((channel, t) -> {
             Map<String, Tally> mine = byCampaign.getOrDefault(channel, Map.of());
             List<CampaignRow> rows = new ArrayList<>();
+            BigDecimal channelBudgetSeconds = BigDecimal.ZERO;
             for (CampaignInfo info : campaigns) {
-                if (info.channel().equals(channel)) rows.add(campaignRow(info.id(), info.name(), mine.get(info.id())));
+                if (!info.channel().equals(channel)) continue;
+                BigDecimal budgetSeconds = info.dailyBudgetUsd().multiply(windowSeconds);
+                channelBudgetSeconds = channelBudgetSeconds.add(budgetSeconds);
+                rows.add(campaignRow(info.id(), info.name(), mine.get(info.id()), budgetSeconds));
             }
             // A call whose campaign is missing from the catalog is still counted, under its own id.
             Set<String> known = new HashSet<>();
             campaigns.forEach(i -> known.add(i.id()));
             mine.forEach((id, ct) -> {
-                if (!id.equals(UNATTRIBUTED) && !known.contains(id)) rows.add(campaignRow(id, id, ct));
+                if (!id.equals(UNATTRIBUTED) && !known.contains(id)) rows.add(campaignRow(id, id, ct, BigDecimal.ZERO));
             });
             rows.sort(Comparator.comparingInt(CampaignRow::calls).reversed().thenComparing(CampaignRow::name));
-            if (mine.containsKey(UNATTRIBUTED)) rows.add(campaignRow(null, UNATTRIBUTED, mine.get(UNATTRIBUTED)));
-            out.add(new ChannelRow(channel, t.calls, t.outcomes, t.bookedRate(), t.qualifiedRate(), t.revenue, rows));
+            Tally unattributed = mine.get(UNATTRIBUTED);
+            if (unattributed != null) rows.add(campaignRow(null, UNATTRIBUTED, unattributed, BigDecimal.ZERO));
+            // Efficiency counts attributed calls only: take the Unattributed row's bookings and revenue back out.
+            int attributedBookings = t.booked - (unattributed == null ? 0 : unattributed.booked);
+            BigDecimal attributedRevenue = t.revenue.subtract(unattributed == null ? BigDecimal.ZERO : unattributed.revenue);
+            Efficiency e = efficiency(channelBudgetSeconds, attributedBookings, attributedRevenue);
+            out.add(new ChannelRow(channel, t.calls, t.outcomes, t.bookedRate(), t.qualifiedRate(), t.revenue, e.spend(),
+                    e.costPerBooking(), e.roas(), rows));
         });
         out.sort(Comparator.comparingInt(ChannelRow::calls).reversed().thenComparing(ChannelRow::channel));
         return out;
@@ -258,10 +312,12 @@ public final class Metrics {
         return false;
     }
 
-    /** A campaign row from its tally; {@code null} means the campaign has no calls, shown as zeros. */
-    private static CampaignRow campaignRow(String id, String name, Tally t) {
+    /** A campaign row from its tally ({@code null} means no calls, shown as zeros) and its budget times the window seconds. */
+    private static CampaignRow campaignRow(String id, String name, Tally t, BigDecimal budgetSeconds) {
         Tally x = t == null ? new Tally() : t;
-        return new CampaignRow(id, name, x.calls, x.outcomes, x.bookedRate(), x.qualifiedRate(), x.revenue);
+        Efficiency e = efficiency(budgetSeconds, x.booked, x.revenue);
+        return new CampaignRow(id, name, x.calls, x.outcomes, x.bookedRate(), x.qualifiedRate(), x.revenue, e.spend(),
+                e.costPerBooking(), e.roas());
     }
 
     private static Map<String, Integer> zeroOutcomes() {

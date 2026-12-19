@@ -12,9 +12,9 @@ import org.junit.jupiter.api.Test;
 class MetricsTest {
 
     private static final List<Metrics.CampaignInfo> CAMPAIGNS = List.of(
-            new Metrics.CampaignInfo("cmp_a", "Alpha", "paid_search"),
-            new Metrics.CampaignInfo("cmp_b", "Beta", "paid_search"),
-            new Metrics.CampaignInfo("cmp_c", "Gamma", "social"));
+            new Metrics.CampaignInfo("cmp_a", "Alpha", "paid_search", java.math.BigDecimal.ZERO),
+            new Metrics.CampaignInfo("cmp_b", "Beta", "paid_search", java.math.BigDecimal.ZERO),
+            new Metrics.CampaignInfo("cmp_c", "Gamma", "social", java.math.BigDecimal.ZERO));
 
     private static CallState call(String id, String campaign, String channel, String outcome, String revenue) {
         return new CallState(id, campaign, channel, outcome != null && !outcome.equals("missed"), outcome,
@@ -29,7 +29,7 @@ class MetricsTest {
                 call("2", "cmp_a", "paid_search", "qualified_lead", null),
                 call("3", "cmp_a", "paid_search", null, null),
                 call("4", "cmp_a", "paid_search", null, null));
-        Metrics.ChannelRow ch = Metrics.byChannel(calls, CAMPAIGNS).get(0);
+        Metrics.ChannelRow ch = Metrics.byChannel(calls, CAMPAIGNS, 0).get(0);
         assertEquals(4, ch.calls());
         assertEquals(0.5, ch.qualifiedOrBetterRate());
         assertEquals(0.25, ch.bookedRate());
@@ -39,7 +39,7 @@ class MetricsTest {
     @Test
     void allPendingGivesZeroNotNullRateWhenThereAreCalls() {
         List<CallState> calls = List.of(call("1", "cmp_a", "paid_search", null, null));
-        Metrics.ChannelRow ch = Metrics.byChannel(calls, CAMPAIGNS).get(0);
+        Metrics.ChannelRow ch = Metrics.byChannel(calls, CAMPAIGNS, 0).get(0);
         assertEquals(0.0, ch.qualifiedOrBetterRate());
         assertEquals(0.0, ch.bookedRate());
     }
@@ -51,7 +51,7 @@ class MetricsTest {
                 call("2", "cmp_b", "paid_search", "missed", null),
                 call("3", null, "paid_search", "booked", "50.00"),
                 call("4", null, "paid_search", "voicemail", null));
-        Metrics.ChannelRow ch = Metrics.byChannel(calls, CAMPAIGNS).get(0);
+        Metrics.ChannelRow ch = Metrics.byChannel(calls, CAMPAIGNS, 0).get(0);
         assertEquals(4, ch.calls());
         assertEquals(4, ch.campaigns().stream().mapToInt(Metrics.CampaignRow::calls).sum());
         Metrics.CampaignRow un = ch.campaigns().stream().filter(r -> r.campaignId() == null).findFirst().orElseThrow();
@@ -64,14 +64,14 @@ class MetricsTest {
     @Test
     void noUnattributedRowWhenThereAreNoUnattributedCalls() {
         List<CallState> calls = List.of(call("1", "cmp_a", "paid_search", "booked", "100.00"));
-        Metrics.ChannelRow ch = Metrics.byChannel(calls, CAMPAIGNS).get(0);
+        Metrics.ChannelRow ch = Metrics.byChannel(calls, CAMPAIGNS, 0).get(0);
         assertEquals(false, ch.campaigns().stream().anyMatch(r -> r.campaignId() == null));
     }
 
     @Test
     void campaignsWithNoCallsStillGetAZeroRowWithNullRates() {
         List<CallState> calls = List.of(call("1", "cmp_a", "paid_search", "booked", "100.00"));
-        Metrics.ChannelRow ch = Metrics.byChannel(calls, CAMPAIGNS).get(0);
+        Metrics.ChannelRow ch = Metrics.byChannel(calls, CAMPAIGNS, 0).get(0);
         Metrics.CampaignRow beta = ch.campaigns().stream().filter(r -> "cmp_b".equals(r.campaignId())).findFirst().orElseThrow();
         assertEquals(0, beta.calls());
         assertNull(beta.bookedRate());
@@ -82,7 +82,7 @@ class MetricsTest {
     @Test
     void aChannelWithNoCallsIsStillListedAsAZeroRowWhenItsCampaignsAreInScope() {
         List<CallState> calls = List.of(call("1", "cmp_a", "paid_search", "booked", "100.00"));
-        List<Metrics.ChannelRow> rows = Metrics.byChannel(calls, CAMPAIGNS);
+        List<Metrics.ChannelRow> rows = Metrics.byChannel(calls, CAMPAIGNS, 0);
         assertEquals(List.of("paid_search", "social"), rows.stream().map(Metrics.ChannelRow::channel).toList());
         Metrics.ChannelRow social = rows.get(1);
         assertEquals(0, social.calls());
@@ -96,12 +96,12 @@ class MetricsTest {
     void channelsOutsideTheCampaignsInScopeAreNotInvented() {
         List<CallState> calls = List.of(call("1", "cmp_a", "paid_search", "booked", "100.00"));
         List<Metrics.CampaignInfo> onlyPaidSearch = CAMPAIGNS.stream().filter(c -> c.channel().equals("paid_search")).toList();
-        assertEquals(List.of("paid_search"), Metrics.byChannel(calls, onlyPaidSearch).stream().map(Metrics.ChannelRow::channel).toList());
+        assertEquals(List.of("paid_search"), Metrics.byChannel(calls, onlyPaidSearch, 0).stream().map(Metrics.ChannelRow::channel).toList());
     }
 
     @Test
     void noCallsAndNoCampaignsInScopeGivesNoChannels() {
-        assertEquals(0, Metrics.byChannel(List.of(), List.of()).size());
+        assertEquals(0, Metrics.byChannel(List.of(), List.of(), 0).size());
     }
 
     @Test
@@ -113,7 +113,7 @@ class MetricsTest {
                 call("4", null, "paid_search", "booked", "10.00"),
                 call("5", null, "paid_search", "booked", "10.00"),
                 call("6", null, "paid_search", "booked", "10.00"));
-        List<String> names = Metrics.byChannel(calls, CAMPAIGNS).get(0).campaigns().stream()
+        List<String> names = Metrics.byChannel(calls, CAMPAIGNS, 0).get(0).campaigns().stream()
                 .map(Metrics.CampaignRow::name).toList();
         assertEquals(List.of("Beta", "Alpha", "Unattributed"), names);
     }
