@@ -30,7 +30,7 @@ function Dashboard({ meta }: { meta: Meta }) {
   const [granularityChoice, setGranularityChoice] = useState<"hour" | "day" | null>(null);
 
   // One request per change: the clock instant, the range (presets roll with the clock) and every filter go together.
-  const range = presetRange(filters.range, clock.asOfMs, Date.parse(meta.dataEnd));
+  const range = presetRange(filters.range, clock.asOfMs, Date.parse(meta.dataStart), Date.parse(meta.dataEnd));
   const granularity = granularityChoice ?? defaultGranularity(range);
   const query = buildQuery(clock.asOfMs, range, filters, granularity);
   const changeFilters = (next: FilterState) => {

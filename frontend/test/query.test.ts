@@ -2,23 +2,39 @@ import { describe, expect, it } from "vitest";
 import { buildQuery, defaultGranularity, presetRange, type FilterState } from "../src/query";
 
 const DAY = 86_400_000;
+const DATA_START = Date.parse("2026-09-01T00:39:12Z");
 const DATA_END = Date.parse("2026-10-30T02:22:51Z");
 const FINAL = Date.parse("2026-11-01T13:33:15Z");
 const none: FilterState = { range: "all", channel: "", campaign: "", outcome: "" };
 
 describe("presetRange", () => {
   it("presetLast7DaysAnchorsToMinAsOfDataEnd: after the data ends it anchors to the last call", () => {
-    const r = presetRange("last7", FINAL, DATA_END);
+    const r = presetRange("last7", FINAL, DATA_START, DATA_END);
     expect(r).toEqual({ from: DATA_END - 7 * DAY, to: DATA_END + 1000 });
   });
 
   it("anchors to the clock while the clock is still inside the data, so scrubbing moves the window", () => {
     const asOf = Date.parse("2026-10-08T00:00:00Z");
-    expect(presetRange("last7", asOf, DATA_END)).toEqual({ from: asOf - 7 * DAY, to: asOf + 1000 });
+    expect(presetRange("last7", asOf, DATA_START, DATA_END)).toEqual({ from: asOf - 7 * DAY, to: asOf + 1000 });
+  });
+
+  it("last7NeverStartsBeforeTheFirstCall: early in the replay the window is only as long as the data so far", () => {
+    const early = DATA_START + 2.5 * DAY; // 2.5 days of data exist, so a 7-day lookback would start before the first call
+    expect(presetRange("last7", early, DATA_START, DATA_END)).toEqual({ from: DATA_START, to: early + 1000 });
+    // At the very first instant the window is a few seconds long, not a week.
+    const first = DATA_START + 25_000;
+    expect(presetRange("last7", first, DATA_START, DATA_END).from).toBe(DATA_START);
+  });
+
+  it("the lookback is used as soon as it no longer reaches before the first call", () => {
+    expect(presetRange("last7", DATA_START + 7 * DAY, DATA_START, DATA_END).from).toBe(DATA_START); // exactly 7 days: same instant
+    const later = DATA_START + 7 * DAY + 60_000;
+    expect(presetRange("last7", later, DATA_START, DATA_END).from).toBe(later - 7 * DAY);
+    expect(later - 7 * DAY).toBeGreaterThan(DATA_START);
   });
 
   it("All time sends no from and a to just past the anchor", () => {
-    expect(presetRange("all", FINAL, DATA_END)).toEqual({ from: null, to: DATA_END + 1000 });
+    expect(presetRange("all", FINAL, DATA_START, DATA_END)).toEqual({ from: null, to: DATA_END + 1000 });
   });
 });
 

@@ -7,6 +7,7 @@ const MIN = "2026-09-01T00:39:37Z";
 const MAX = "2026-11-01T13:33:15Z";
 const meta = {
   clock: { min: MIN, max: MAX, default: MAX },
+  dataStart: "2026-09-01T00:39:12Z",
   dataEnd: "2026-10-30T02:22:51Z",
   channels: ["paid_search", "social"],
   campaigns: [
@@ -19,7 +20,7 @@ const dash = (asOf: string, calls = 1, granularity = "hour") => ({
   asOf,
   range: { from: null, to: null },
   kpis: { calls, bookedCount: 0, answerRate: calls ? 1 : null, bookedRate: calls ? 0 : null, qualifiedOrBetterRate: calls ? 0 : null, bookedRevenue: 0 },
-  channels: [],
+  channels: channelsToReturn,
   timeseries: { granularity, buckets: calls ? [{ start: "2026-10-01T07:00:00", calls, partial: false }] : [] },
   // The newest event is stamped with the clock instant, so every clock move brings a new top row.
   feed: calls ? [{ type: "call_received", eventTime: asOf, callId: `c_at_${asOf}`, startedAt: asOf, durationSeconds: 60,
@@ -28,6 +29,7 @@ const dash = (asOf: string, calls = 1, granularity = "hour") => ({
 });
 
 let failDashboard = false;
+let channelsToReturn: unknown[] = [];
 let callsToReturn = 1;
 const asOfRequests: string[] = [];
 const queries: URLSearchParams[] = [];
@@ -36,6 +38,7 @@ const last = () => queries[queries.length - 1];
 beforeEach(() => {
   vi.useFakeTimers();
   failDashboard = false;
+  channelsToReturn = [];
   callsToReturn = 1;
   asOfRequests.length = 0;
   queries.length = 0;
@@ -243,6 +246,18 @@ describe("filters and the volume chart", () => {
     expect(screen.getByRole("button", { name: "Last 7 days" }).getAttribute("aria-pressed")).toBe("true");
   });
 
+  it("early in the replay, Last 7 days starts at the first call and not a week before the clock", async () => {
+    render(<App />);
+    await settle();
+    fireEvent.change(screen.getByLabelText("Scrub the clock"), { target: { value: "10" } }); // 10 hours into the data
+    await settle();
+    expect(last().get("from")).toBe("2026-09-01T00:39:12Z");
+    expect(last().get("asOf")).toBe("2026-09-01T10:39:37Z");
+    fireEvent.change(screen.getByLabelText("Scrub the clock"), { target: { value: "400" } }); // well past the first week
+    await settle();
+    expect(new Date(last().get("from")!).getTime()).toBe(new Date(last().get("to")!).getTime() - 7 * 86_400_000 - 1000);
+  });
+
   it("All time drops the lower bound", async () => {
     render(<App />);
     await settle();
@@ -344,5 +359,17 @@ describe("filters and the volume chart", () => {
     await settle();
     expect(screen.getByText("Table view")).toBeTruthy();
     expect(screen.getByText("Oct 1, 7 AM")).toBeTruthy();
+  });
+
+  it("the efficiency cells render from the API response: spend, cost per booking and ROAS", async () => {
+    const zero = { booked: 0, qualified_lead: 0, not_qualified: 0, missed: 0, voicemail: 0, pending: 0 };
+    channelsToReturn = [{ channel: "referral", calls: 454, outcomes: { ...zero, booked: 145 }, bookedRate: 0.319, qualifiedOrBetterRate: 0.526,
+      bookedRevenue: 51039, spend: 5400, costPerBooking: 39.13, roas: 9.07, campaigns: [] }];
+    render(<App />);
+    await settle();
+    const row = screen.getByText("Referral").closest("tr")!;
+    expect(row.textContent).toContain("$5,400");
+    expect(row.textContent).toContain("$39.13");
+    expect(row.textContent).toContain("9.07x");
   });
 });

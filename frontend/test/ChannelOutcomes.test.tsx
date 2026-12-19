@@ -5,20 +5,24 @@ import type { CampaignRow, ChannelRow } from "../src/api";
 import { ChannelOutcomes } from "../src/ChannelOutcomes";
 
 const zero = { booked: 0, qualified_lead: 0, not_qualified: 0, missed: 0, voicemail: 0, pending: 0 };
-const campaign = (name: string, id: string | null, calls: number, o: Partial<typeof zero>): CampaignRow => ({
+/** Spend, cost per booking (dollars) and ROAS for a row; the default is "no budget": zero spend and n/a. */
+type Eff = { spend: number; costPerBooking: number | null; roas: number | null };
+const noBudget: Eff = { spend: 0, costPerBooking: null, roas: null };
+const campaign = (name: string, id: string | null, calls: number, o: Partial<typeof zero>, eff: Eff = noBudget): CampaignRow => ({
   campaignId: id, name, calls, outcomes: { ...zero, ...o },
   bookedRate: calls ? (o.booked ?? 0) / calls : null,
   qualifiedOrBetterRate: calls ? ((o.booked ?? 0) + (o.qualified_lead ?? 0)) / calls : null,
-  bookedRevenue: (o.booked ?? 0) * 100,
+  bookedRevenue: (o.booked ?? 0) * 100, ...eff,
 });
-const channel = (name: string, campaigns: CampaignRow[]): ChannelRow => {
+const channel = (name: string, campaigns: CampaignRow[], eff?: Eff): ChannelRow => {
   const calls = campaigns.reduce((n, c) => n + c.calls, 0);
   const booked = campaigns.reduce((n, c) => n + c.outcomes.booked, 0);
   const qualified = campaigns.reduce((n, c) => n + c.outcomes.qualified_lead, 0);
   const outcomes = { ...zero };
   for (const c of campaigns) for (const k of Object.keys(zero) as (keyof typeof zero)[]) outcomes[k] += c.outcomes[k];
   return { channel: name, calls, outcomes, bookedRate: calls ? booked / calls : null,
-    qualifiedOrBetterRate: calls ? (booked + qualified) / calls : null, bookedRevenue: booked * 100, campaigns };
+    qualifiedOrBetterRate: calls ? (booked + qualified) / calls : null, bookedRevenue: booked * 100, campaigns,
+    ...(eff ?? { spend: campaigns.reduce((n, c) => n + c.spend, 0), costPerBooking: null, roas: null }) };
 };
 
 const data: ChannelRow[] = [
@@ -109,5 +113,96 @@ describe("ChannelOutcomes", () => {
     fireEvent.click(screen.getByRole("button", { name: /Social/ }));
     const idle = screen.getByText("Idle").closest("tr")!;
     expect(within(idle).getAllByText("n/a").length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("efficiencyLabelsSayBudgetBasedEstimate: spend, cost per booking and ROAS are named as estimates", () => {
+    render(<ChannelOutcomes channels={data} />);
+    expect(screen.getByText(/budget-based estimate/i)).toBeTruthy();
+    const heads = headerLabels();
+    const i = heads.indexOf("Booked revenue");
+    expect(heads.slice(i + 1, i + 4)).toEqual(["Spend (est.)", "Cost per booking (est.)", "ROAS (est.)"]); // cost first, ROAS beside it
+  });
+
+  it("shows spend in whole dollars, cost per booking to the cent and ROAS as a multiple", () => {
+    const rows = [channel("referral", [campaign("Review Sites", "cmp_11", 198, { booked: 69 }, { spend: 2400, costPerBooking: 34.78, roas: 9.86 })],
+      { spend: 2400, costPerBooking: 34.78, roas: 9.86 })];
+    render(<ChannelOutcomes channels={rows} />);
+    const tr = screen.getByText("Referral").closest("tr")!;
+    expect(cellText(tr, "Spend (est.)")).toBe("$2,400");
+    expect(cellText(tr, "Cost per booking (est.)")).toBe("$34.78");
+    expect(cellText(tr, "ROAS (est.)")).toBe("9.86x");
+  });
+
+  it("shows n/a, never $0 or infinity, when there is no budget; and with spend but no bookings, cost per booking is n/a and ROAS is 0.00x", () => {
+    const rows = [channel("organic", [campaign("Website - Organic", "cmp_8", 5, { booked: 2 })], { spend: 0, costPerBooking: null, roas: null }),
+      channel("social", [campaign("Reels", "cmp_4", 5, { missed: 5 }, { spend: 700, costPerBooking: null, roas: 0 })], { spend: 700, costPerBooking: null, roas: 0 })];
+    render(<ChannelOutcomes channels={rows} />);
+    const organic = screen.getByText("Organic").closest("tr")!;
+    for (const h of ["Spend (est.)", "Cost per booking (est.)", "ROAS (est.)"]) expect(cellText(organic, h)).toBe("n/a");
+    const social = screen.getByText("Social").closest("tr")!;
+    expect(cellText(social, "Spend (est.)")).toBe("$700"); // spent, but nothing booked
+    expect(cellText(social, "Cost per booking (est.)")).toBe("n/a");
+    expect(cellText(social, "ROAS (est.)")).toBe("0.00x");
+  });
+
+  it("campaign rows carry their own efficiency, and Unattributed has none", () => {
+    const rows = [channel("paid_search", [
+      campaign("Brand", "cmp_1", 8, { booked: 4 }, { spend: 600, costPerBooking: 150, roas: 0.67 }),
+      campaign("Unattributed", null, 2, { booked: 1 })], { spend: 600, costPerBooking: 150, roas: 0.67 })];
+    render(<ChannelOutcomes channels={rows} />);
+    fireEvent.click(screen.getByRole("button", { name: /Paid search/ }));
+    const brand = screen.getByText("Brand").closest("tr")!;
+    expect(cellText(brand, "Cost per booking (est.)")).toBe("$150.00");
+    const un = screen.getByText("Unattributed").closest("tr")!;
+    expect(cellText(un, "Spend (est.)")).toBe("n/a");
+    expect(cellText(un, "Cost per booking (est.)")).toBe("n/a");
+  });
+
+  it("a campaign that spends but gets no calls shows its spend next to the No calls label", () => {
+    const rows = [channel("display", [campaign("Retargeting", "cmp_7", 0, {}, { spend: 420, costPerBooking: null, roas: 0 })],
+      { spend: 420, costPerBooking: null, roas: 0 })];
+    render(<ChannelOutcomes channels={rows} />);
+    fireEvent.click(screen.getByRole("button", { name: /Display/ }));
+    const idle = screen.getByText("Retargeting").closest("tr")!;
+    expect(within(idle).getByText("No calls")).toBeTruthy();
+    expect(cellText(idle, "Spend (est.)")).toBe("$420");
+    expect(cellText(idle, "Cost per booking (est.)")).toBe("n/a");
+    expect(cellText(idle, "ROAS (est.)")).toBe("0.00x");
+  });
+
+  it("a small real spend shows its cents instead of $0", () => {
+    const rows = [channel("social", [campaign("Reels", "cmp_4", 3, { booked: 1 }, { spend: 0.28, costPerBooking: 0.28, roas: 357.14 })],
+      { spend: 0.28, costPerBooking: 0.28, roas: 357.14 })];
+    render(<ChannelOutcomes channels={rows} />);
+    expect(cellText(screen.getByText("Social").closest("tr")!, "Spend (est.)")).toBe("$0.28");
+  });
+
+  it("ROAS is styled as the secondary figure on channel rows and on campaign rows", () => {
+    render(<ChannelOutcomes channels={[channel("referral", [campaign("Review Sites", "cmp_11", 10, { booked: 4 }, { spend: 100, costPerBooking: 25, roas: 4 })],
+      { spend: 100, costPerBooking: 25, roas: 4 })]} />);
+    fireEvent.click(screen.getByRole("button", { name: /Referral/ }));
+    expect(screen.getByRole("columnheader", { name: "ROAS (est.)" }).className).toContain("secondary");
+    for (const tr of [screen.getByText("Referral").closest("tr")!, screen.getByText("Review Sites").closest("tr")!]) {
+      const cells = within(tr).getAllByRole("cell");
+      expect(cells[headerLabels().indexOf("ROAS (est.)") - 1].className).toContain("secondary");
+      expect(cells[headerLabels().indexOf("Cost per booking (est.)") - 1].className).not.toContain("secondary");
+    }
+  });
+
+  it("each efficiency header explains itself on hover as a budget-based estimate", () => {
+    render(<ChannelOutcomes channels={data} />);
+    for (const h of ["Spend (est.)", "Cost per booking (est.)", "ROAS (est.)"]) {
+      expect(screen.getByRole("columnheader", { name: h }).getAttribute("title")).toMatch(/Budget-based estimate/);
+    }
+  });
+
+  it("the table scrolls in its own keyboard-focusable, named region, and the note is tied to the table", () => {
+    render(<ChannelOutcomes channels={data} />);
+    const region = screen.getByRole("region", { name: "Outcomes by channel table" });
+    expect(region.getAttribute("tabindex")).toBe("0");
+    expect(region.className).toContain("table-scroll");
+    const table = within(region).getByRole("table");
+    const describedBy = table.getAttribute("aria-describedby")!;
+    expect(document.getElementById(describedBy)!.textContent).toMatch(/budget-based estimate/i);
   });
 });

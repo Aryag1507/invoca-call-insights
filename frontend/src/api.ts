@@ -20,6 +20,12 @@ export interface RowStats {
   bookedRate: number | null;
   qualifiedOrBetterRate: number | null;
   bookedRevenue: number;
+  /** Budget-based estimate: daily budget times the days in the window. Zero when there is no budget. */
+  spend: number;
+  /** Spend over attributed bookings; null (n/a) with no spend or no bookings. */
+  costPerBooking: number | null;
+  /** Attributed booked revenue over spend; null (n/a) only when there is no spend, 0 with spend but no revenue. */
+  roas: number | null;
 }
 
 /** One campaign inside a channel. `campaignId` is null for the "Unattributed" row (calls with no campaign). */
@@ -86,6 +92,8 @@ export interface CampaignInfo {
 /** The part of `/api/meta` the page uses: the clock bounds, the span of call starts, and the filter choices. */
 export interface Meta {
   clock: { min: string; max: string; default: string };
+  /** Earliest call start; "Last 7 days" never starts before it. */
+  dataStart: string;
   /** Latest call start; the "Last 7 days" and "All time" presets anchor here once the clock is past it. */
   dataEnd: string;
   channels: string[];

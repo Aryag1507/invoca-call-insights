@@ -35,11 +35,13 @@ export function hasActiveFilters(f: FilterState): boolean {
 /**
  * The range for a rolling preset. It is anchored at the earlier of the clock and the last call, so scrubbing the clock
  * moves the window, and a finished dataset is not measured against a clock far past its end. The end is one second past
- * the anchor, because the request's end is exclusive and a call may start exactly at the anchor.
+ * the anchor, because the request's end is exclusive and a call may start exactly at the anchor. "Last 7 days" never
+ * starts before the first call: no calls exist earlier, and the spend estimate would otherwise charge budget for days the
+ * data does not cover.
  */
-export function presetRange(preset: "last7" | "all", asOfMs: number, dataEndMs: number): Range {
+export function presetRange(preset: "last7" | "all", asOfMs: number, dataStartMs: number, dataEndMs: number): Range {
   const anchor = Math.min(asOfMs, dataEndMs);
-  return { from: preset === "last7" ? anchor - 7 * DAY_MS : null, to: anchor + SECOND_MS };
+  return { from: preset === "last7" ? Math.max(anchor - 7 * DAY_MS, dataStartMs) : null, to: anchor + SECOND_MS };
 }
 
 /**

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { KPI_LABELS, formatCount, formatDuration, formatLocalTime, formatMoney, formatPercent, OUTCOME_LABELS } from "../src/format";
+import { KPI_LABELS, formatCount, formatDuration, formatLocalTime, formatMoney, formatMoneyExact, formatPercent, formatRoas, formatSpend, OUTCOME_LABELS } from "../src/format";
 
 describe("formatters", () => {
   it("formats counts with thousands separators", () => {
@@ -72,5 +72,48 @@ describe("formatDuration", () => {
   });
   it("shows whole minutes without a seconds part", () => {
     expect(formatDuration(120)).toBe("2m");
+  });
+});
+
+describe("efficiency formats", () => {
+  it("formatMoneyExact keeps the cents, because a cost per booking of $34.78 must not read $35", () => {
+    expect(formatMoneyExact(34.78)).toBe("$34.78");
+    expect(formatMoneyExact(257.14)).toBe("$257.14");
+    expect(formatMoneyExact(1200)).toBe("$1,200.00");
+    expect(formatMoneyExact(null)).toBe("n/a");
+  });
+  it("formatRoas shows two decimals and an x, or n/a", () => {
+    expect(formatRoas(9.863)).toBe("9.86x");
+    expect(formatRoas(1.37)).toBe("1.37x");
+    expect(formatRoas(1.7)).toBe("1.70x");
+    expect(formatRoas(null)).toBe("n/a");
+  });
+});
+
+describe("formatSpend", () => {
+  it("is n/a for no spend and whole dollars from a dollar up", () => {
+    expect(formatSpend(0)).toBe("n/a");
+    expect(formatSpend(1)).toBe("$1");
+    expect(formatSpend(2400)).toBe("$2,400");
+    expect(formatSpend(57890.55)).toBe("$57,891");
+  });
+  it("keeps the cents below a dollar, so a small real spend never reads as $0", () => {
+    expect(formatSpend(0.28)).toBe("$0.28");
+    expect(formatSpend(0.03)).toBe("$0.03");
+    expect(formatSpend(0.99)).toBe("$0.99");
+  });
+});
+
+describe("efficiency rounding", () => {
+  it("formatMoneyExact rounds to the nearest cent, it does not truncate", () => {
+    expect(formatMoneyExact(34.784)).toBe("$34.78");
+    expect(formatMoneyExact(34.786)).toBe("$34.79");
+  });
+  it("formatRoas rounds to the nearest hundredth, it does not truncate", () => {
+    expect(formatRoas(9.864)).toBe("9.86x");
+    expect(formatRoas(9.869)).toBe("9.87x");
+  });
+  it("a ROAS of exactly zero is a result, not n/a", () => {
+    expect(formatRoas(0)).toBe("0.00x");
   });
 });

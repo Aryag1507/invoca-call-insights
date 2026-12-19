@@ -8,7 +8,7 @@ const kpis: Kpis = { calls: 5000, bookedCount: 1204, answerRate: 0.789, bookedRa
 const channels: ChannelRow[] = [
   { channel: "paid_search", calls: 10,
     outcomes: { booked: 1, qualified_lead: 2, not_qualified: 3, missed: 2, voicemail: 1, pending: 1 },
-    bookedRate: 0.1, qualifiedOrBetterRate: 0.3, bookedRevenue: 100, campaigns: [] },
+    bookedRate: 0.1, qualifiedOrBetterRate: 0.3, bookedRevenue: 100, spend: 0, costPerBooking: null, roas: null, campaigns: [] },
 ];
 
 describe("rendered output", () => {

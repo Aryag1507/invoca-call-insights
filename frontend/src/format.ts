@@ -37,6 +37,25 @@ export function formatMoney(usd: number | null): string {
   return usd === null ? NA : `$${Math.round(usd).toLocaleString("en-US")}`;
 }
 
+/**
+ * Estimated spend: whole dollars from $1 up, cents below it, and "n/a" for none. Cents below a dollar keep a small real
+ * spend from reading as "$0", which would look the same as having no budget.
+ */
+export function formatSpend(usd: number): string {
+  if (usd <= 0) return NA;
+  return usd < 1 ? formatMoneyExact(usd) : formatMoney(usd);
+}
+
+/** Dollars and cents, `$34.78`; `null` is "n/a". Used where the cents matter, such as cost per booking. */
+export function formatMoneyExact(usd: number | null): string {
+  return usd === null ? NA : `$${usd.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
+/** Return on ad spend as a multiple to two decimals, `9.86x`; `null` is "n/a". */
+export function formatRoas(roas: number | null): string {
+  return roas === null ? NA : `${roas.toFixed(2)}x`;
+}
+
 /** `paid_search` becomes `Paid search`. */
 export function channelLabel(channel: string): string {
   return channel.replace(/_/g, " ").replace(/^\w/, (c) => c.toUpperCase());
