@@ -341,6 +341,67 @@ def money(df):
     return f"{df.rev.sum():.2f}"
 
 
+def filtered(df, params):
+    """Apply the dashboard filters to a current-state frame: AND across filters, OR within one."""
+    x = df
+    if "from" in params:
+        x = x[x.started_at_ts >= pd.Timestamp(params["from"])]
+    if "to" in params:
+        x = x[x.started_at_ts < pd.Timestamp(params["to"])]
+    if "channel" in params:
+        x = x[x.marketing_channel.isin(params["channel"])]
+    if "campaign" in params:
+        ids = [("" if c == "unattributed" else c) for c in params["campaign"]]
+        x = x[x.campaign_id.isin(ids)]
+    if "outcome" in params:
+        vals = [("" if o == "pending" else o) for o in params["outcome"]]
+        x = x[x.outcome.isin(vals)]
+    return x
+
+
+def filter_combinations():
+    combos = [
+        ("channel paid_search", {"channel": ["paid_search"]}),
+        ("channels paid_search + organic", {"channel": ["paid_search", "organic"]}),
+        ("campaign cmp_01", {"campaign": ["cmp_01"]}),
+        ("campaign unattributed", {"campaign": ["unattributed"]}),
+        ("campaign cmp_01 + unattributed", {"campaign": ["cmp_01", "unattributed"]}),
+        ("outcome booked", {"outcome": ["booked"]}),
+        ("outcome pending", {"outcome": ["pending"]}),
+        ("outcomes missed + voicemail", {"outcome": ["missed", "voicemail"]}),
+        ("range Oct 1-8", {"from": "2026-10-01T00:00:00Z", "to": "2026-10-08T00:00:00Z"}),
+        ("channel paid_search + outcome booked", {"channel": ["paid_search"], "outcome": ["booked"]}),
+        ("range + channel social + outcome qualified_lead",
+         {"from": "2026-10-01T00:00:00Z", "to": "2026-10-08T00:00:00Z", "channel": ["social"], "outcome": ["qualified_lead"]}),
+        ("campaign cmp_04 + outcome pending", {"campaign": ["cmp_04"], "outcome": ["pending"]}),
+        ("EMPTY channel paid_search + campaign cmp_08", {"channel": ["paid_search"], "campaign": ["cmp_08"]}),
+    ]
+    out = []
+    for name, params in combos:
+        x = filtered(final, params)
+        out.append({"name": name, "params": params, "calls": len(x), "outcomes": outcome_counts(x), "revenue": money(x)})
+    return out
+
+
+def local_buckets():
+    """Calls per local wall-clock hour and day, bucketed in each call's OWN office time zone (pandas tz rules)."""
+    zones = locations.set_index("location_id").timezone.to_dict()
+    anchor = min(FINAL, final.started_at_ts.max())
+    windows = {
+        "last7": {"from": anchor - pd.Timedelta(days=7), "to": anchor + pd.Timedelta(seconds=1)},
+        "w60": {"from": pd.Timestamp("2026-09-01T00:00:00Z"), "to": pd.Timestamp("2026-10-31T00:00:00Z")},
+    }
+    out = {}
+    for name, w in windows.items():
+        x = final[(final.started_at_ts >= w["from"]) & (final.started_at_ts < w["to"])]
+        local = pd.concat([g.started_at_ts.dt.tz_convert(zones[loc]).dt.tz_localize(None) for loc, g in x.groupby("location_id")])
+        hour = local.dt.floor("h").dt.strftime("%Y-%m-%dT%H:00:00").value_counts().sort_index()
+        day = local.dt.strftime("%Y-%m-%d").value_counts().sort_index()
+        out[name] = {"from": w["from"].strftime("%Y-%m-%dT%H:%M:%SZ"), "to": w["to"].strftime("%Y-%m-%dT%H:%M:%SZ"),
+                     "hour": {k: int(v) for k, v in hour.items()}, "day": {k: int(v) for k, v in day.items()}}
+    return out
+
+
 def export_golden(path):
     first = calls.updated_at_ts.min()
     grid_times = list(pd.date_range(first, FINAL, freq="6h"))
@@ -360,7 +421,8 @@ def export_golden(path):
         camps = {(cid if cid else "unattributed"): {"calls": len(g), "outcomes": outcome_counts(g)}
                  for cid, g in cs.groupby("campaign_id")}
         samples.append({"asOf": st, "channels": chans, "campaigns": camps})
-    out = {"clock": {"min": iso(first), "max": iso(FINAL)}, "grid": grid, "samples": samples}
+    out = {"clock": {"min": iso(first), "max": iso(FINAL)}, "grid": grid, "samples": samples,
+           "filters": filter_combinations(), "buckets": local_buckets()}
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(out, indent=1, sort_keys=True) + "\n")
     print(f"golden: {len(grid)} grid points, {len(samples)} samples -> {path}")

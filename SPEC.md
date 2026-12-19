@@ -129,10 +129,10 @@ Span: `started_at` 2026-09-01T00:39:12Z to 2026-10-30T02:22:51Z; `updated_at` ma
 - **AC-05.5** A filter combination with no matches shows an explicit empty state, not zeros that look like data.
 
 ### REQ-06 Volume over time
-- **AC-06.1** The user can switch between hourly and daily views. The page opens on the **Last 7 days** preset (a rolling 7x24h window ending at `min(asOf, last call start)`); **All time** and a custom range are also offered. The API treats a missing range as all time.
+- **AC-06.1** The user can switch between hourly and daily views. The page opens on the **Last 7 days** preset (a rolling 7x24h window ending at `min(asOf, last call start)`); **All time** and a custom range are also offered. The API treats a missing range as all time. The chart opens hourly for ranges up to 14 days and daily for longer or open-ended ones; the user can switch, and the choice holds until the date range changes.
 - **AC-06.2** Each call is bucketed by its own office's local time (BR-7). The same UTC instant in `loc_05` (America/Denver) and `loc_06` (America/Phoenix) falls into different local hours during DST.
 - **AC-06.3** For any date range, the sum of bucket counts equals the filtered call total.
-- **AC-06.4** The axis is labeled as local time. A bucket is marked partial if, in any office's time zone, its local interval starts before the first call or ends after `asOf`. At FINAL, local day 2026-08-31 (5 calls) is partial; local days end on 2026-10-29 (2026-10-30 exists only as a UTC date, with 9 calls).
+- **AC-06.4** The axis is labeled as local time. A bucket is marked partial if, in any office's time zone, its local interval starts before the first call or before the selected range starts, or ends after `asOf` or after the selected range ends. A range end at or past the last call (as the **All time** preset sends) cuts nothing. At FINAL, local day 2026-08-31 (5 calls) is partial; local days end on 2026-10-29 (2026-10-30 exists only as a UTC date, with 9 calls).
 
 ### REQ-07 Activity feed
 *Source: BR-10; F3.*

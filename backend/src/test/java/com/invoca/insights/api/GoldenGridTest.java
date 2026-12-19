@@ -1,6 +1,7 @@
 package com.invoca.insights.api;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -124,4 +125,52 @@ class GoldenGridTest {
         }
     }
 
+
+    @Test
+    void filterCombinationsMatchGolden() throws Exception {
+        JsonNode filters = golden.get("filters");
+        assertTrue(filters.size() >= 12, "about a dozen combinations, including an empty one");
+        boolean sawEmpty = false;
+        for (JsonNode f : filters) {
+            var req = get("/api/dashboard");
+            for (var e : f.get("params").properties()) {
+                if (e.getValue().isArray()) for (JsonNode v : e.getValue()) req.param(e.getKey(), v.asText());
+                else req.param(e.getKey(), e.getValue().asText());
+            }
+            JsonNode d = new ObjectMapper().readTree(mvc.perform(req).andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+            String name = f.get("name").asText();
+            assertEquals(f.get("calls").asInt(), d.get("kpis").get("calls").asInt(), name + " calls");
+            assertEquals(0, new BigDecimal(f.get("revenue").asText()).compareTo(d.get("kpis").get("bookedRevenue").decimalValue()), name + " revenue");
+            for (String o : OUTCOMES) {
+                int sum = 0;
+                for (JsonNode ch : d.get("channels")) sum += ch.get("outcomes").get(o).asInt();
+                assertEquals(f.get("outcomes").get(o).asInt(), sum, name + " " + o);
+            }
+            sawEmpty |= f.get("calls").asInt() == 0;
+        }
+        assertTrue(sawEmpty, "the golden file must include an empty result");
+    }
+
+    @Test
+    void localTimeBucketsMatchGolden() throws Exception {
+        JsonNode windows = golden.get("buckets");
+        assertEquals(2, windows.size());
+        for (var w : windows.properties()) {
+            for (String g : new String[] {"hour", "day"}) {
+                JsonNode expected = w.getValue().get(g);
+                assertTrue(expected.size() > 0, w.getKey() + " " + g);
+                JsonNode d = new ObjectMapper().readTree(mvc.perform(get("/api/dashboard")
+                        .param("from", w.getValue().get("from").asText()).param("to", w.getValue().get("to").asText())
+                        .param("granularity", g)).andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+                int matched = 0;
+                for (JsonNode b : d.get("timeseries").get("buckets")) {
+                    String key = b.get("start").asText();
+                    int want = expected.has(key) ? expected.get(key).asInt() : 0;
+                    assertEquals(want, b.get("calls").asInt(), w.getKey() + " " + g + " " + key);
+                    if (want > 0) matched++;
+                }
+                assertEquals(expected.size(), matched, w.getKey() + " " + g + ": every golden bucket must appear in the response");
+            }
+        }
+    }
 }

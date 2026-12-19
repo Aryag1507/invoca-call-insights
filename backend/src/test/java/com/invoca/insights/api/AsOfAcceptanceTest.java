@@ -67,7 +67,7 @@ class AsOfAcceptanceTest {
     void ac_01_5_beforeFirstVersionIsEmpty() throws Exception {
         JsonNode d = dashboard("2026-09-01T00:39:36Z");
         assertEquals(0, d.get("kpis").get("calls").asInt());
-        assertEquals(0, d.get("channels").size());
+        for (JsonNode ch : d.get("channels")) assertEquals(0, ch.get("calls").asInt()); // zero rows, no calls anywhere
         mvc.perform(get("/api/dashboard").param("asOf", "2000-01-01T00:00:00Z"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.kpis.calls").value(0))
                 .andExpect(jsonPath("$.kpis.answerRate").doesNotExist());

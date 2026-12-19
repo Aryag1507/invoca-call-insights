@@ -1,6 +1,12 @@
 package com.invoca.insights.metrics;
 
 import java.math.BigDecimal;
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
+import java.time.format.DateTimeFormatter;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -50,6 +56,31 @@ public final class Metrics {
     public record ChannelRow(String channel, int calls, Map<String, Integer> outcomes, Double bookedRate,
                              Double qualifiedOrBetterRate, BigDecimal bookedRevenue, List<CampaignRow> campaigns) {}
 
+    /** Width of one volume bucket. */
+    public enum Granularity {
+        HOUR, DAY;
+
+        /** Parses {@code "hour"} or {@code "day"}, case-insensitively; anything else is rejected. */
+        public static Granularity parse(String text) {
+            return switch (text.toLowerCase()) {
+                case "hour" -> HOUR;
+                case "day" -> DAY;
+                default -> throw new IllegalArgumentException("granularity must be hour or day, got: " + text);
+            };
+        }
+    }
+
+    /**
+     * One volume bucket. {@code start} is a local wall-clock time, {@code 2026-10-01T07:00:00} for an hour or
+     * {@code 2026-10-01} for a day; it is local to each call's own office, so it carries no zone. {@code partial} means
+     * the bucket is not fully inside the data: in some office zone it starts before the first call or ends after the
+     * clock.
+     */
+    public record Bucket(String start, int calls, boolean partial) {}
+
+    /** Call counts per local-time bucket; the bucket counts always add up to the number of calls. */
+    public record Timeseries(String granularity, List<Bucket> buckets) {}
+
     private static final String UNATTRIBUTED = "Unattributed";
 
     /** Running counts for one group of calls (a channel or a campaign). */
@@ -93,8 +124,9 @@ public final class Metrics {
     }
 
     /**
-     * Groups calls by marketing channel, largest first (ties by name). Within each channel, every catalog campaign of
-     * that channel gets a row, even with no calls, so the drill-down is complete. Calls with no campaign go to an
+     * Groups calls by marketing channel, largest first (ties by name). Channels with a campaign in scope are listed even
+     * with no calls. Within each channel, every catalog campaign of that channel gets a row, even with no calls, so the
+     * drill-down is complete. Calls with no campaign go to an
      * "Unattributed" row, listed last and only when such calls exist. Every outcome count is zero-filled, so the six
      * counts always sum to the total.
      */
@@ -106,9 +138,12 @@ public final class Metrics {
             String key = c.campaignId() == null ? UNATTRIBUTED : c.campaignId();
             byCampaign.computeIfAbsent(c.channel(), k -> new HashMap<>()).computeIfAbsent(key, k -> new Tally()).add(c);
         }
+        // A channel whose campaigns are in scope is listed even with no calls, as a zero row, so a channel (or campaign)
+        // that is spending but getting no calls does not just disappear.
+        for (CampaignInfo info : campaigns) channels.computeIfAbsent(info.channel(), k -> new Tally());
         List<ChannelRow> out = new ArrayList<>();
         channels.forEach((channel, t) -> {
-            Map<String, Tally> mine = byCampaign.get(channel);
+            Map<String, Tally> mine = byCampaign.getOrDefault(channel, Map.of());
             List<CampaignRow> rows = new ArrayList<>();
             for (CampaignInfo info : campaigns) {
                 if (info.channel().equals(channel)) rows.add(campaignRow(info.id(), info.name(), mine.get(info.id())));
@@ -125,6 +160,102 @@ public final class Metrics {
         });
         out.sort(Comparator.comparingInt(ChannelRow::calls).reversed().thenComparing(ChannelRow::channel));
         return out;
+    }
+
+    /**
+     * Counts calls per local wall-clock hour or day. Each call is placed using its own office's time zone (real zone
+     * rules, so daylight-saving shifts are honoured), which is why the same instant can land in different hours for
+     * different offices. A repeated wall-clock hour (clocks going back) is one bucket.
+     *
+     * <p>Buckets are zero-filled from the earliest to the latest key among the calls and the range edges, so gaps show
+     * as zero and the counts always add up to the number of calls. The range edges are read in office local time: the
+     * start in the westernmost zone, the end (exclusive) in the easternmost, so a range ending just after the last call
+     * never adds a local day that has not happened in any office. Edges are clamped to the data span (first call to the
+     * clock), so a far-off date cannot create a huge series. With no calls and no range there are no buckets.
+     *
+     * @param zones     office id to its time zone
+     * @param dataStart start of the first call in the data, for the partial rule
+     * @param dataEnd   start of the last call in the data, so a range ending just past it is not treated as a cut
+     * @param asOf      the clock instant, for the partial rule
+     */
+    public static Timeseries volume(List<CallState> calls, Granularity granularity, Map<String, ZoneId> zones, Instant from,
+                                    Instant to, Instant dataStart, Instant dataEnd, Instant asOf) {
+        Map<LocalDateTime, Integer> counts = new TreeMap<>();
+        for (CallState c : calls) {
+            LocalDateTime local = c.startedAt().atZone(zones.get(c.locationId())).toLocalDateTime();
+            counts.merge(bucketKey(local, granularity), 1, Integer::sum);
+        }
+        LocalDateTime lo = counts.isEmpty() ? null : ((TreeMap<LocalDateTime, Integer>) counts).firstKey();
+        LocalDateTime hi = counts.isEmpty() ? null : ((TreeMap<LocalDateTime, Integer>) counts).lastKey();
+        Set<ZoneId> distinctZones = new HashSet<>(zones.values());
+        // Range edges only add empty buckets inside the data's span: nothing exists before the first call or after the
+        // clock, and an unbounded edge would otherwise zero-fill years. A range that is empty after clamping adds none.
+        Instant edgeFrom = from == null ? null : (from.isBefore(dataStart) ? dataStart : from);
+        Instant edgeTo = to == null ? null : (to.isAfter(asOf.plusSeconds(1)) ? asOf.plusSeconds(1) : to);
+        if (edgeFrom != null && edgeTo != null && !edgeFrom.isBefore(edgeTo)) {
+            edgeFrom = null;
+            edgeTo = null;
+        }
+        if (edgeFrom != null) {
+            LocalDateTime edge = earliestLocal(edgeFrom, distinctZones, granularity);
+            lo = lo == null || edge.isBefore(lo) ? edge : lo;
+        }
+        if (edgeTo != null) {
+            LocalDateTime edge = latestLocal(edgeTo.minusNanos(1), distinctZones, granularity);
+            hi = hi == null || edge.isAfter(hi) ? edge : hi;
+        }
+        List<Bucket> buckets = new ArrayList<>();
+        if (lo != null && hi != null) {
+            for (LocalDateTime k = lo; !k.isAfter(hi); k = next(k, granularity)) {
+                buckets.add(new Bucket(label(k, granularity), counts.getOrDefault(k, 0),
+                        partial(k, granularity, distinctZones, from, to, dataStart, dataEnd, asOf)));
+            }
+        }
+        return new Timeseries(granularity.name().toLowerCase(), buckets);
+    }
+
+    /** The bucket of an instant in whichever office zone has the earliest local clock (the western-most). */
+    private static LocalDateTime earliestLocal(Instant t, Set<ZoneId> zones, Granularity g) {
+        return zones.stream().map(z -> bucketKey(t.atZone(z).toLocalDateTime(), g)).min(Comparator.naturalOrder()).orElseThrow();
+    }
+
+    /** The bucket of an instant in whichever office zone has the latest local clock (the eastern-most). */
+    private static LocalDateTime latestLocal(Instant t, Set<ZoneId> zones, Granularity g) {
+        return zones.stream().map(z -> bucketKey(t.atZone(z).toLocalDateTime(), g)).max(Comparator.naturalOrder()).orElseThrow();
+    }
+
+    /** The start of the hour or day that contains a local time. */
+    private static LocalDateTime bucketKey(LocalDateTime local, Granularity g) {
+        return g == Granularity.HOUR ? local.truncatedTo(ChronoUnit.HOURS) : local.toLocalDate().atStartOfDay();
+    }
+
+    private static LocalDateTime next(LocalDateTime key, Granularity g) {
+        return g == Granularity.HOUR ? key.plusHours(1) : key.plusDays(1);
+    }
+
+    private static String label(LocalDateTime key, Granularity g) {
+        return g == Granularity.HOUR ? DateTimeFormatter.ISO_LOCAL_DATE_TIME.format(key)
+                : DateTimeFormatter.ISO_LOCAL_DATE.format(key);
+    }
+
+    /**
+     * A bucket is partial if, in ANY office zone, its local interval is only partly inside what is known: it starts
+     * before the first call or before the selected range starts, or it ends after the clock or after the selected range
+     * ends. A range end counts only when it falls inside the data; one at or past the last call (such as the "All time"
+     * preset's) cuts nothing. Ending exactly at a boundary is complete.
+     */
+    private static boolean partial(LocalDateTime key, Granularity g, Set<ZoneId> zones, Instant from, Instant to,
+                                   Instant dataStart, Instant dataEnd, Instant asOf) {
+        LocalDateTime end = next(key, g);
+        boolean rangeEndCuts = to != null && !to.isAfter(dataEnd);
+        for (ZoneId z : zones) {
+            Instant start = key.atZone(z).toInstant();
+            Instant finish = end.atZone(z).toInstant();
+            if (start.isBefore(dataStart) || finish.isAfter(asOf)) return true;
+            if (from != null && start.isBefore(from)) return true;
+            if (rangeEndCuts && finish.isAfter(to)) return true;
+        }
+        return false;
     }
 
     /** A campaign row from its tally; {@code null} means the campaign has no calls, shown as zeros. */

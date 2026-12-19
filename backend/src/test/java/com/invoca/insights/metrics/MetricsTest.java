@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
@@ -17,7 +18,7 @@ class MetricsTest {
 
     private static CallState call(String id, String campaign, String channel, String outcome, String revenue) {
         return new CallState(id, campaign, channel, outcome != null && !outcome.equals("missed"), outcome,
-                revenue == null ? null : new BigDecimal(revenue));
+                revenue == null ? null : new BigDecimal(revenue), Instant.parse("2026-09-01T12:00:00Z"), "loc_01");
     }
 
     @Test
@@ -79,11 +80,28 @@ class MetricsTest {
     }
 
     @Test
-    void channelsWithNoCallsAreNotListedAndTheirCampaignsAreNotInvented() {
+    void aChannelWithNoCallsIsStillListedAsAZeroRowWhenItsCampaignsAreInScope() {
         List<CallState> calls = List.of(call("1", "cmp_a", "paid_search", "booked", "100.00"));
         List<Metrics.ChannelRow> rows = Metrics.byChannel(calls, CAMPAIGNS);
-        assertEquals(1, rows.size());
-        assertEquals("paid_search", rows.get(0).channel());
+        assertEquals(List.of("paid_search", "social"), rows.stream().map(Metrics.ChannelRow::channel).toList());
+        Metrics.ChannelRow social = rows.get(1);
+        assertEquals(0, social.calls());
+        assertNull(social.bookedRate());
+        assertNull(social.qualifiedOrBetterRate());
+        assertEquals(6, social.outcomes().size());
+        assertEquals(List.of("Gamma"), social.campaigns().stream().map(Metrics.CampaignRow::name).toList());
+    }
+
+    @Test
+    void channelsOutsideTheCampaignsInScopeAreNotInvented() {
+        List<CallState> calls = List.of(call("1", "cmp_a", "paid_search", "booked", "100.00"));
+        List<Metrics.CampaignInfo> onlyPaidSearch = CAMPAIGNS.stream().filter(c -> c.channel().equals("paid_search")).toList();
+        assertEquals(List.of("paid_search"), Metrics.byChannel(calls, onlyPaidSearch).stream().map(Metrics.ChannelRow::channel).toList());
+    }
+
+    @Test
+    void noCallsAndNoCampaignsInScopeGivesNoChannels() {
+        assertEquals(0, Metrics.byChannel(List.of(), List.of()).size());
     }
 
     @Test
