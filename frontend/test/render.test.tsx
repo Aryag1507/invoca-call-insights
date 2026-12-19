@@ -1,8 +1,8 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import type { ChannelRow, Kpis } from "./api";
-import { ChannelOutcomes } from "./ChannelOutcomes";
-import { KpiStrip } from "./KpiStrip";
+import type { ChannelRow, Kpis } from "../src/api";
+import { ChannelOutcomes } from "../src/ChannelOutcomes";
+import { KpiStrip } from "../src/KpiStrip";
 
 const kpis: Kpis = { calls: 5000, bookedCount: 1204, answerRate: 0.789, bookedRate: 0.2408, qualifiedOrBetterRate: 0.4568, bookedRevenue: 432894 };
 const channels: ChannelRow[] = [

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   clockReducer, formatInstant, indexToMs, initClock, msToIndex, parseTypedAsOf, scrubMax, SCRUB_STEP_MS,
-} from "./clock";
+} from "../src/clock";
 
 const MIN = Date.parse("2026-09-01T00:39:37Z");
 const MAX = Date.parse("2026-11-01T13:33:15Z");

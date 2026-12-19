@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { KPI_LABELS, formatCount, formatMoney, formatPercent, OUTCOME_LABELS } from "./format";
+import { KPI_LABELS, formatCount, formatMoney, formatPercent, OUTCOME_LABELS } from "../src/format";
 
 describe("formatters", () => {
   it("formats counts with thousands separators", () => {

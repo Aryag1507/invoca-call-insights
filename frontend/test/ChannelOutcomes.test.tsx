@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
-import type { CampaignRow, ChannelRow } from "./api";
-import { ChannelOutcomes } from "./ChannelOutcomes";
+import type { CampaignRow, ChannelRow } from "../src/api";
+import { ChannelOutcomes } from "../src/ChannelOutcomes";
 
 const zero = { booked: 0, qualified_lead: 0, not_qualified: 0, missed: 0, voicemail: 0, pending: 0 };
 const campaign = (name: string, id: string | null, calls: number, o: Partial<typeof zero>): CampaignRow => ({

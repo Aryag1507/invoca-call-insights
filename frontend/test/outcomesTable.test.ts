@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cellValue, nextSort, sortRows, type SortState } from "./outcomesTable";
+import { cellValue, nextSort, sortRows, type SortState } from "../src/outcomesTable";
 
 describe("cellValue", () => {
   it("shows the count in counts mode", () => {

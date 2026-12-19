@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { App } from "./App";
+import { App } from "../src/App";
 
 const MIN = "2026-09-01T00:39:37Z";
 const MAX = "2026-11-01T13:33:15Z";
