@@ -6,20 +6,26 @@ interface Props {
   meta: Meta;
   filters: FilterState;
   onChange: (next: FilterState) => void;
+  /** Why the custom range cannot be applied, if it cannot. */
+  rangeError: string | null;
 }
 
 const PRESETS: { key: RangePreset; label: string }[] = [
   { key: "last7", label: "Last 7 days" },
   { key: "all", label: "All time" },
+  { key: "custom", label: "Custom" },
 ];
 
 /**
- * The one set of filters that drives every panel: date range (Last 7 days or All time, by when calls started), channel, campaign
+ * The one set of filters that drives every panel: date range (Last 7 days, All time or a custom pair of UTC dates, by when calls started), channel, campaign
  * (including Unattributed) and outcome (including Pending). They combine with AND. The page's data is fetched again
  * whenever any of them changes, so no panel can show unfiltered numbers.
  */
-export function FilterBar({ meta, filters, onChange }: Props) {
+export function FilterBar({ meta, filters, onChange, rangeError }: Props) {
   const set = (patch: Partial<FilterState>) => onChange({ ...filters, ...patch });
+  // The date pickers only offer the days the data covers (UTC days of the first and last call).
+  const firstDay = meta.dataStart.slice(0, 10);
+  const lastDay = meta.dataEnd.slice(0, 10);
   return (
     <section className="filters" aria-label="Filters">
       <div className="filter-row">
@@ -31,7 +37,14 @@ export function FilterBar({ meta, filters, onChange }: Props) {
             </button>
           ))}
         </div>
+        {filters.range === "custom" && (
+          <>
+            <label>From (UTC) <input type="date" min={firstDay} max={lastDay} value={filters.customFrom} onChange={(e) => set({ customFrom: e.target.value })} /></label>
+            <label>To (UTC, inclusive) <input type="date" min={firstDay} max={lastDay} value={filters.customTo} onChange={(e) => set({ customTo: e.target.value })} /></label>
+          </>
+        )}
       </div>
+      {rangeError && <p role="alert" className="clock-error">{rangeError}</p>}
       <p className="hint">Which calls to include, by when they began.</p>
       <div className="filter-row">
         <label>

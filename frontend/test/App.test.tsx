@@ -224,19 +224,94 @@ describe("playback wiring", () => {
     expect(picker.value > before).toBe(true); // ISO-style text sorts in time order
   });
 
-  it("the date range offers only Last 7 days and All time, with a label and a hint", async () => {
+  it("the date range offers Last 7 days, All time and Custom, with a label and a hint", async () => {
     render(<App />);
     await settle();
     const group = screen.getByRole("group", { name: "Calls started:" });
-    expect(within(group).getAllByRole("button").map((b) => b.textContent)).toEqual(["Last 7 days", "All time"]);
-    expect(screen.queryByRole("button", { name: "Custom" })).toBeNull();
-    expect(document.querySelectorAll('input[type="date"]').length).toBe(0);
+    expect(within(group).getAllByRole("button").map((b) => b.textContent)).toEqual(["Last 7 days", "All time", "Custom"]);
+    expect(document.querySelectorAll('input[type="date"]').length).toBe(0); // the pickers appear only for Custom
     expect(screen.getByText("Which calls to include, by when they began.")).toBeTruthy();
   });
 
-});
+  it("Custom shows two UTC date pickers limited to the days the data covers", async () => {
+    render(<App />);
+    await settle();
+    fireEvent.click(screen.getByRole("button", { name: "Custom" }));
+    const from = screen.getByLabelText(/From/) as HTMLInputElement;
+    const to = screen.getByLabelText(/To \(UTC/) as HTMLInputElement;
+    expect([from.type, to.type]).toEqual(["date", "date"]);
+    for (const input of [from, to]) {
+      expect(input.min).toBe("2026-09-01"); // the first call's UTC day
+      expect(input.max).toBe("2026-10-30"); // the last call's UTC day
+    }
+  });
 
-describe("filters and the volume chart", () => {
+  it("a custom range sends the end date as the next midnight (inclusive end day)", async () => {
+    render(<App />);
+    await settle();
+    fireEvent.click(screen.getByRole("button", { name: "Custom" }));
+    fireEvent.change(screen.getByLabelText(/From/), { target: { value: "2026-10-01" } });
+    fireEvent.change(screen.getByLabelText(/To \(UTC/), { target: { value: "2026-10-07" } });
+    await settle();
+    expect(last().get("from")).toBe("2026-10-01T00:00:00Z");
+    expect(last().get("to")).toBe("2026-10-08T00:00:00Z");
+  });
+
+  it("a custom range that starts after it ends shows a message and sends no request", async () => {
+    render(<App />);
+    await settle();
+    fireEvent.click(screen.getByRole("button", { name: "Custom" }));
+    fireEvent.change(screen.getByLabelText(/From/), { target: { value: "2026-10-08" } }); // open-ended: valid
+    await settle();
+    const before = asOfRequests.length;
+    fireEvent.change(screen.getByLabelText(/To \(UTC/), { target: { value: "2026-10-01" } }); // ends before it starts
+    await settle();
+    expect(screen.getByRole("alert").textContent).toMatch(/on or before/);
+    expect(asOfRequests.length).toBe(before);
+  });
+
+  it("a custom start before the first call is sent as the first call, so no spend is charged for days with no data", async () => {
+    render(<App />);
+    await settle();
+    fireEvent.click(screen.getByRole("button", { name: "Custom" }));
+    fireEvent.change(screen.getByLabelText(/From/), { target: { value: "2026-08-01" } });
+    fireEvent.change(screen.getByLabelText(/To \(UTC/), { target: { value: "2026-09-10" } });
+    await settle();
+    expect(last().get("from")).toBe("2026-09-01T00:39:12Z");
+    expect(last().get("to")).toBe("2026-09-11T00:00:00Z");
+  });
+
+  it("picking dates changes which calls are included, never the clock", async () => {
+    render(<App />);
+    await settle();
+    const label = () => screen.getByText("Data as of:").parentElement!.textContent;
+    const before = label();
+    fireEvent.click(screen.getByRole("button", { name: "Custom" }));
+    fireEvent.change(screen.getByLabelText(/From/), { target: { value: "2026-10-01" } });
+    fireEvent.change(screen.getByLabelText(/To \(UTC/), { target: { value: "2026-10-07" } });
+    await settle();
+    expect(label()).toBe(before);
+    expect(last().get("asOf")).toBe("2026-11-01T13:33:15Z");
+  });
+
+  it("a long custom range starts daily, a short one hourly, and a manual choice resets when the dates change", async () => {
+    render(<App />);
+    await settle();
+    fireEvent.click(screen.getByRole("button", { name: "Custom" }));
+    fireEvent.change(screen.getByLabelText(/From/), { target: { value: "2026-10-01" } });
+    fireEvent.change(screen.getByLabelText(/To \(UTC/), { target: { value: "2026-10-05" } });
+    await settle();
+    expect(last().get("granularity")).toBe("hour"); // 5 days
+    fireEvent.click(screen.getByRole("button", { name: "Daily" })); // the user's choice
+    await settle();
+    expect(last().get("granularity")).toBe("day");
+    fireEvent.change(screen.getByLabelText(/To \(UTC/), { target: { value: "2026-10-06" } }); // dates change: choice dropped
+    await settle();
+    expect(last().get("granularity")).toBe("hour");
+    fireEvent.change(screen.getByLabelText(/To \(UTC/), { target: { value: "2026-10-28" } }); // 28 days
+    await settle();
+    expect(last().get("granularity")).toBe("day");
+  });
 
   it("opens on the Last 7 days preset, anchored to the end of the data", async () => {
     render(<App />);

@@ -6,7 +6,7 @@ import { ClockBar } from "./ClockBar";
 import { FilterBar } from "./FilterBar";
 import { clockReducer, initClock } from "./clock";
 import { KpiStrip } from "./KpiStrip";
-import { DEFAULT_FILTERS, buildQuery, defaultGranularity, presetRange, type FilterState } from "./query";
+import { DEFAULT_FILTERS, buildQuery, customRange, defaultGranularity, presetRange, type FilterState, type Range } from "./query";
 import { useDashboard, useMeta } from "./useDashboard";
 import { VolumeChart } from "./VolumeChart";
 
@@ -30,11 +30,22 @@ function Dashboard({ meta }: { meta: Meta }) {
   const [granularityChoice, setGranularityChoice] = useState<"hour" | "day" | null>(null);
 
   // One request per change: the clock instant, the range (presets roll with the clock) and every filter go together.
-  const range = presetRange(filters.range, clock.asOfMs, Date.parse(meta.dataStart), Date.parse(meta.dataEnd));
+  const dataStartMs = Date.parse(meta.dataStart);
+  let range: Range = { from: null, to: null };
+  let rangeError: string | null = null;
+  if (filters.range === "custom") {
+    const c = customRange(filters.customFrom, filters.customTo, dataStartMs);
+    if (c.ok) range = c.range;
+    else rangeError = c.message;
+  } else {
+    range = presetRange(filters.range, clock.asOfMs, dataStartMs, Date.parse(meta.dataEnd));
+  }
   const granularity = granularityChoice ?? defaultGranularity(range);
-  const query = buildQuery(clock.asOfMs, range, filters, granularity);
+  const query = rangeError ? null : buildQuery(clock.asOfMs, range, filters, granularity);
   const changeFilters = (next: FilterState) => {
-    if (next.range !== filters.range) setGranularityChoice(null);
+    if (next.range !== filters.range || next.customFrom !== filters.customFrom || next.customTo !== filters.customTo) {
+      setGranularityChoice(null);
+    }
     setFilters(next);
   };
   const { data, error, reload } = useDashboard(query);
@@ -74,7 +85,7 @@ function Dashboard({ meta }: { meta: Meta }) {
           dispatch({ type: "play" });
         }}
       />
-      <FilterBar meta={meta} filters={filters} onChange={changeFilters} />
+      <FilterBar meta={meta} filters={filters} onChange={changeFilters} rangeError={rangeError} />
       {error && <p role="alert">Could not load the dashboard: {error}</p>}
       {error && data && !loaded && (
         <p className="stale">Showing the last figures loaded (as of {data.asOf}), not the clock instant above.</p>
