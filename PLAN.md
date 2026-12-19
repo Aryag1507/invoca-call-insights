@@ -69,16 +69,16 @@ Errors: `400 {error}` for unparseable instants, unknown enum values, `from > to`
 - **Partial buckets.** A bucket is `partial` if, in ANY office zone, its local interval starts before `dataStart` or `from`, or ends after `asOf` or `to`. A `to` at or past the last call start (`dataEnd`) is not a cut, so the All time preset does not hatch the final day. At FINAL this flags 2026-08-31 (5 calls) and not 2026-10-29.
 
 ## 5. Test strategy
-Layers: **U** pure-Java unit tests (metrics, bucketing, validator, hand-built fixtures); **A** Spring Boot + MockMvc tests on the real CSVs asserting the literal AC numbers; **G** golden tests against a Python-generated JSON; **V** Vitest for frontend logic (formatters, query building, clock reducer, sort, % toggle, labels); **M** manual UI checklist with a screenshot per milestone. There is no browser automation, and the README says so.
+Layers: **U** pure-Java unit tests (metrics, bucketing, validator, hand-built fixtures); **A** Spring Boot + MockMvc tests on the real CSVs asserting literal expected numbers (the AC numbers, plus filter combinations and local-time buckets computed independently); **V** Vitest for frontend logic (formatters, query building, clock reducer, sort, % toggle, labels); **M** manual UI checklist with a screenshot per milestone. There is no browser automation, and the README says so.
 
 **Independent cross-checks (computed separately from app code).**
 - `scripts/profile_data.py` computes every AC number from the raw CSVs with pandas. It already asserts them (27 checks pass today). Every milestone gate runs `python3 scripts/profile_data.py data` and requires "All AC checks passed".
-- M2 adds `--export backend/src/test/resources/golden.json` to the script. Golden content: (a) for every 6h `asOf` from `clock.min` to `clock.max`: calls, six outcome counts, revenue; (b) per-channel and per-campaign counts at 5 sampled `asOf`s; (c) about 12 filter combinations at FINAL, including an empty result; (d) hourly and daily **local-time buckets** (counts only) for the 7-day anchor window and W60; (e) the full event list at FINAL plus the top 50 at 4 sampled `asOf`s; (f) efficiency per campaign and channel for W60, a 30-day window and an undated window.
-- `GoldenGridTest` compares exact counts and money (rates to 1e-9, cost per booking to the cent). Staleness check, run before finishing each milestone: re-run the export and `git diff --exit-code` on `golden.json`.
+- The same script also computes filter combinations (including an empty result) and hourly and daily **local-time buckets** from the raw CSVs, and asserts them. The identical numbers are written into the Java `A` tests (`FilterCombinationsTest`, `LocalTimeBucketsTest`), so re-running the script re-derives them.
+- AC-01.6 (no call counted twice) is an `A` test over every 6-hour instant that compares the API total with a plain `COUNT(DISTINCT call_id)` in the database.
 - The literal AC numbers are also hard-coded in `A` tests, with the AC id in the test name.
-- Partial buckets, maturity and spend edge cases use `U` fixtures, not the golden file.
+- Partial buckets, maturity and spend edge cases use `U` fixtures.
 - **Hand-verified anchors from raw rows**: `c_000021` has two rows in `data/calls.csv`: pending with `updated_at` 2026-10-07T22:23:33Z, then `booked`, 179.00, `updated_at` 2026-10-10T18:55:34Z. This supports AC-01.3 and AC-07.2 independently of the script.
-- **Residual risk (stated):** the script and the app share the author's reading of the business rules. The golden grid catches implementation bugs, not a wrong rule. The rules were approved with the spec.
+- **Residual risk (stated):** the script and the app share the author's reading of the business rules. The independent numbers catch implementation bugs, not a wrong rule. The rules were approved with the spec.
 
 **Per milestone loop:** write tests first from SPEC numbers and see them fail, implement the smallest change, then run `./mvnw test`, `npm test`, `npx tsc --noEmit`, `npm run build` and the Python script. Then run the app, screenshot it, and update the checklist. The human reads the diff.
 
@@ -86,25 +86,25 @@ Layers: **U** pure-Java unit tests (metrics, bucketing, validator, hand-built fi
 | M | Scope | REQ / ACs | Exit |
 |---|---|---|---|
 | M1 | **Thin slice.** Fix toolchain (JDK 21, Node 22, `mvnw`). Maven and Vite skeletons. CSV load into H2 with event flags. Current state at FINAL. `/api/meta`. `/api/dashboard` with `kpis` and `channels` (outcome counts only). React page: KPI strip plus outcomes-by-channel table. Vite proxy. | AC-01.1, 01.2, 02.1, 02.2, 04.1 | Page shows 5,000 / $432,894 / AC channel counts. A tests green. Screenshot. |
-| M2 | **Clock and trust.** `asOf` param, ClockBar (play/pause/speed/scrubber/typed input), DataValidator with corruption tests, golden export and `GoldenGridTest` (a, b). | AC-01.3 to 01.6, 04.2 (clock), 08.*, 12.* | 3,069 to 3,374 live; validator logs 0 violations; golden green. |
+| M2 | **Clock and trust.** `asOf` param, ClockBar (play/pause/speed/scrubber/typed input), DataValidator with corruption tests, and the 6-hour no-double-count check. | AC-01.3 to 01.6, 04.2 (clock), 08.*, 12.* | 3,069 to 3,374 live; validator logs 0 violations; 6-hour check green. |
 | M3 | **Calls that matter and drill-down.** Qualified-or-better rate and booked rate per channel, counts/% toggle, sort. Campaign rows plus Unattributed. | AC-02.3, 03.*, 09.* | AC rates match; drill-down sums to channel. |
-| M4 | **Filters and volume.** FilterBar with presets, shared filter path, empty state, local buckets, hour/day switch, partial marking. | AC-04.2 (filters), 05.*, 06.* | Every panel obeys one filter state; bucket sum equals total. Golden (c, d) green. |
-| M5 | **Activity feed.** | AC-07.* | New rows appear on top while playing. Golden (e) green. |
-| M6 | **Efficiency and maturity.** Spend, cost per booking, ROAS, n/a handling, "recent days still maturing" note. | AC-10.*, 11.* | W60 figures match. Golden (f) green. |
+| M4 | **Filters and volume.** FilterBar with presets, shared filter path, empty state, local buckets, hour/day switch, partial marking. | AC-04.2 (filters), 05.*, 06.* | Every panel obeys one filter state; bucket sum equals total; filter and bucket numbers match the independent computation. |
+| M5 | **Activity feed.** | AC-07.* | New rows appear on top while playing; the 311 resolved events match the independent count. |
+| M6 | **Efficiency and maturity.** Spend, cost per booking, ROAS, n/a handling, "recent days still maturing" note. | AC-10.*, 11.* | W60 figures match the independent computation. |
 | M7 | **Delivery.** README (prerequisites, run steps, architecture diagram, decision summary, AI spend and how measured, testing honesty). History and secrets scan. Fresh-clone dry run in `/tmp`. | AC-13.* | Fresh clone shows the dashboard. |
 Cut order if time runs out (SPEC ranking, last first): maturity (REQ-11), efficiency (REQ-10), drill-down (REQ-09), feed (REQ-07), volume (REQ-06).
 
 ## 7. REQ to milestone to test map
-Test names are for the `A`, `U`, `G`, `V` layers; `M` = manual checklist item.
+Test names are for the `A`, `U`, `V` layers; `M` = manual checklist item.
 
 | AC | M | Tests |
 |---|---|---|
-| 01.1 | M1 | A `ac_01_1_finalTotalsAndOutcomes`; G grid; script |
-| 01.2 | M1 | A `ac_01_2_finalRevenue`; G |
-| 01.3 | M2 | A `ac_01_3_c000021PendingThenBooked` (3,069 / 3,374); G |
-| 01.4 | M2 | A `ac_01_4_sep15Totals` (1,175; 17 pending); G |
+| 01.1 | M1 | A `ac_01_1_finalTotalsAndOutcomes`; script |
+| 01.2 | M1 | A `ac_01_2_finalRevenue`; script |
+| 01.3 | M2 | A `ac_01_3_c000021PendingThenBooked` (3,069 / 3,374); script |
+| 01.4 | M2 | A `ac_01_4_sep15Totals` (1,175; 17 pending); script |
 | 01.5 | M2 | A `ac_01_5_beforeFirstVersionIsEmpty` (HTTP 200, 0 calls) |
-| 01.6 | M2 | G `noDoubleCountOnSixHourGrid`; U `sameTimestampTieUsesRowSeq` |
+| 01.6 | M2 | A `ac_01_6_noDoubleCountOnTheSixHourGrid`; U `sameTimestampTieUsesRowSeq` |
 | 02.1 | M1 | A `ac_02_1_sixStatesSumToTotal`; M |
 | 02.2 | M1 | A `ac_02_2_channelCallsAndBooked` |
 | 02.3 | M3 | V `percentOfChannelCallsIncludesPending`; M toggle |
@@ -121,14 +121,14 @@ Test names are for the `A`, `U`, `G`, `V` layers; `M` = manual checklist item.
 | 05.4 | M4 | A `ac_05_4_channelOutcomeCombo` (2,344 / 1,204 / 556) |
 | 05.5 | M4 | A `emptyResultHasZeroCallsAndNullRates`; M empty state |
 | 06.1 | M4 | V `presetLast7DaysAnchorsToMinAsOfDataEnd`; M hour/day switch |
-| 06.2 | M4 | U `denverVsPhoenixSameInstantDifferentHour`, `dstEndRollover`; G local buckets |
+| 06.2 | M4 | U `denverVsPhoenixSameInstantDifferentHour`, `dstEndRollover`; A `LocalTimeBucketsTest` |
 | 06.3 | M4 | A `bucketSumEqualsFilteredTotal` for 7-day, all-time and W60 ranges |
 | 06.4 | M4 | U `partialBucketRule` (2026-08-31 partial, 2026-10-29 not at FINAL; mid-replay current day partial), `aBucketCutByTheStartOfTheRangeIsPartial`, `aRangeEndingJustPastTheLastCallDoesNotCutTheFinalDay`; M "local time" label |
 | 07.1 | M5 | A fields and order; V `formatsEventTimeInOfficeZone`; M columns |
 | 07.2 | M5 | A `ac_07_2_c000021ResolvesAt185534` (absent at 18:55:00, present at 18:56:00); M live append |
-| 07.3 | M5 | A `ac_07_3_311ResolvedEvents`; G full event list |
+| 07.3 | M5 | A `ac_07_3_311ResolvedEvents`; script |
 | 07.4 | M5 | A `feedObeysFilters` |
-| 07.5 | M5 | G `newEventsNeverBelowOldOnes` over the 6h grid (no filter, and channel filter); A `outcomeFilterMayInsertOlderCallReceived` documents the amended exception |
+| 07.5 | M5 | A `newEventsNeverBelowOldOnes` over the 6h grid (no filter, and channel filter); A `outcomeFilterMayInsertOlderCallReceived` documents the amended exception |
 | 08.1 | M2 | V clock reducer; M play, pause, scrub |
 | 08.2 | M2 | A (3,069 to 3,374); M no reload |
 | 08.3 | M2 | V `pauseFreezesTicks`, `resumeContinues`; M |

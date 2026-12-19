@@ -38,7 +38,7 @@ Instead of dropping calls with no campaign. Dropping them would under-report rev
 Instead of ROAS only or "actual spend" (we don't have it). The data holds a daily budget cap, not spend, so spend = budget x days in the window. Zero spend or zero bookings shows n/a, never $0 or infinity. Revisit when real spend data exists.
 
 **D-12 Numbers are cross-checked by an independent script, not just by app tests**
-Instead of tests that only re-run the app's own logic. `scripts/profile_data.py` (pandas, raw CSVs, no app code) asserts every AC number and exports a golden file the Java tests compare against. A few anchors were checked by hand in the raw rows (`c_000021`: pending 2026-10-07T22:23:33Z, then booked $179.00 at 2026-10-10T18:55:34Z). Limit: the script and the app share our reading of the rules.
+Instead of tests that only re-run the app's own logic. `scripts/profile_data.py` (pandas, raw CSVs, no app code) asserts every AC number, plus the filter combinations and local-time buckets that the Java tests also hard-code, so the numbers can be re-derived at any time. A few anchors were checked by hand in the raw rows (`c_000021`: pending 2026-10-07T22:23:33Z, then booked $179.00 at 2026-10-10T18:55:34Z). Limit: the script and the app share our reading of the rules.
 
 **D-13 Deliberately not built: caller-based features, quarantine table, browser E2E tests**
 The caller hash doesn't behave like a person (834 of 2,040 callers hit more than one office). The data validated clean, so a quarantine table would be empty; we log violation counts and fail tests instead. Browser automation costs more than it adds here; UI checks are manual with screenshots. Revisit after the MVP.

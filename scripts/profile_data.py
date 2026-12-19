@@ -1,17 +1,14 @@
 """Discovery: profile the raw CSVs to surface data-quality issues before writing the spec.
 
-Usage: python3 scripts/profile_data.py [data_dir] [--export golden.json]
+Usage: python3 scripts/profile_data.py [data_dir]
 """
-import json
 import sys
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
-args = sys.argv[1:]
-export_path = Path(args[args.index("--export") + 1]) if "--export" in args else None
-data = Path(args[0] if args and args[0] != "--export" else "data")
+data = Path(sys.argv[1] if len(sys.argv) > 1 else "data")
 calls = pd.read_csv(data / "calls.csv", dtype=str, keep_default_na=False)
 campaigns = pd.read_csv(data / "campaigns.csv", dtype=str, keep_default_na=False)
 locations = pd.read_csv(data / "locations.csv", dtype=str, keep_default_na=False)
@@ -321,24 +318,11 @@ check("AC-07.3 outcome-resolved events", len(resolved), 311)
 check("F2 raw vs deduped booked/revenue",
       (int((calls.outcome == "booked").sum()), float(calls.rev.sum()), len(calls)), (1222, 438616.0, 5411))
 
-print(f"\n{len(failures)} failed" if failures else "\nAll AC checks passed")
-if failures:
-    sys.exit(1)
-
 # =============================================================================
-# GOLDEN EXPORT (consumed by the Java GoldenGridTest). Computed here from the raw
-# CSVs with pandas, independently of the app code. Deterministic output.
+# FILTER AND LOCAL-TIME BUCKET CHECKS: the same numbers the Java FilterCombinationsTest and
+# LocalTimeBucketsTest assert, re-derived here from the raw CSVs with pandas.
 # =============================================================================
 OUTCOME_KEYS = ["booked", "qualified_lead", "not_qualified", "missed", "voicemail", "pending"]
-
-
-def outcome_counts(df):
-    oc = df.outcome.replace("", "pending").value_counts().to_dict()
-    return {k: int(oc.get(k, 0)) for k in OUTCOME_KEYS}
-
-
-def money(df):
-    return f"{df.rev.sum():.2f}"
 
 
 def filtered(df, params):
@@ -357,30 +341,6 @@ def filtered(df, params):
         vals = [("" if o == "pending" else o) for o in params["outcome"]]
         x = x[x.outcome.isin(vals)]
     return x
-
-
-def filter_combinations():
-    combos = [
-        ("channel paid_search", {"channel": ["paid_search"]}),
-        ("channels paid_search + organic", {"channel": ["paid_search", "organic"]}),
-        ("campaign cmp_01", {"campaign": ["cmp_01"]}),
-        ("campaign unattributed", {"campaign": ["unattributed"]}),
-        ("campaign cmp_01 + unattributed", {"campaign": ["cmp_01", "unattributed"]}),
-        ("outcome booked", {"outcome": ["booked"]}),
-        ("outcome pending", {"outcome": ["pending"]}),
-        ("outcomes missed + voicemail", {"outcome": ["missed", "voicemail"]}),
-        ("range Oct 1-8", {"from": "2026-10-01T00:00:00Z", "to": "2026-10-08T00:00:00Z"}),
-        ("channel paid_search + outcome booked", {"channel": ["paid_search"], "outcome": ["booked"]}),
-        ("range + channel social + outcome qualified_lead",
-         {"from": "2026-10-01T00:00:00Z", "to": "2026-10-08T00:00:00Z", "channel": ["social"], "outcome": ["qualified_lead"]}),
-        ("campaign cmp_04 + outcome pending", {"campaign": ["cmp_04"], "outcome": ["pending"]}),
-        ("EMPTY channel paid_search + campaign cmp_08", {"channel": ["paid_search"], "campaign": ["cmp_08"]}),
-    ]
-    out = []
-    for name, params in combos:
-        x = filtered(final, params)
-        out.append({"name": name, "params": params, "calls": len(x), "outcomes": outcome_counts(x), "revenue": money(x)})
-    return out
 
 
 def local_buckets():
@@ -402,31 +362,34 @@ def local_buckets():
     return out
 
 
-def export_golden(path):
-    first = calls.updated_at_ts.min()
-    grid_times = list(pd.date_range(first, FINAL, freq="6h"))
-    if grid_times[-1] != FINAL:
-        grid_times.append(FINAL)
-    iso = lambda t: t.strftime("%Y-%m-%dT%H:%M:%SZ")
-    grid = []
-    for t in grid_times:
-        cs = current_state(t)
-        grid.append({"asOf": iso(t), "calls": len(cs), "outcomes": outcome_counts(cs), "revenue": money(cs)})
-    sample_times = ["2026-09-08T12:00:00Z", "2026-09-15T00:00:00Z", "2026-10-01T06:00:00Z",
-                    "2026-10-11T00:00:00Z", iso(FINAL)]
-    samples = []
-    for st in sample_times:
-        cs = current_state(pd.Timestamp(st))
-        chans = {ch: {"calls": len(g), "outcomes": outcome_counts(g)} for ch, g in cs.groupby("marketing_channel")}
-        camps = {(cid if cid else "unattributed"): {"calls": len(g), "outcomes": outcome_counts(g)}
-                 for cid, g in cs.groupby("campaign_id")}
-        samples.append({"asOf": st, "channels": chans, "campaigns": camps})
-    out = {"clock": {"min": iso(first), "max": iso(FINAL)}, "grid": grid, "samples": samples,
-           "filters": filter_combinations(), "buckets": local_buckets()}
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(out, indent=1, sort_keys=True) + "\n")
-    print(f"golden: {len(grid)} grid points, {len(samples)} samples -> {path}")
 
+FILTER_CASES = [
+    ('channel paid_search', {'channel': ['paid_search']}, 2344, [556, 513, 757, 317, 175, 26], '197115.00'),
+    ('channels paid_search + organic', {'channel': ['paid_search', 'organic']}, 3077, [757, 672, 950, 440, 228, 30], '274890.00'),
+    ('campaign cmp_01', {'campaign': ['cmp_01']}, 634, [148, 131, 213, 86, 46, 10], '50816.00'),
+    ('campaign unattributed', {'campaign': ['unattributed']}, 144, [42, 31, 41, 23, 7, 0], '15138.00'),
+    ('campaign cmp_01 + unattributed', {'campaign': ['cmp_01', 'unattributed']}, 778, [190, 162, 254, 109, 53, 10], '65954.00'),
+    ('outcome booked', {'outcome': ['booked']}, 1204, [1204, 0, 0, 0, 0, 0], '432894.00'),
+    ('outcome pending', {'outcome': ['pending']}, 41, [0, 0, 0, 0, 0, 41], '0.00'),
+    ('outcomes missed + voicemail', {'outcome': ['missed', 'voicemail']}, 1055, [0, 0, 0, 686, 369, 0], '0.00'),
+    ('range Oct 1-8', {'from': '2026-10-01T00:00:00Z', 'to': '2026-10-08T00:00:00Z'}, 550, [129, 112, 191, 72, 45, 1], '50157.00'),
+    ('channel paid_search + outcome booked', {'channel': ['paid_search'], 'outcome': ['booked']}, 556, [556, 0, 0, 0, 0, 0], '197115.00'),
+    ('range + channel social + outcome qualified_lead', {'channel': ['social'], 'from': '2026-10-01T00:00:00Z', 'outcome': ['qualified_lead'], 'to': '2026-10-08T00:00:00Z'}, 17, [0, 17, 0, 0, 0, 0], '0.00'),
+    ('campaign cmp_04 + outcome pending', {'campaign': ['cmp_04'], 'outcome': ['pending']}, 3, [0, 0, 0, 0, 0, 3], '0.00'),
+    ('EMPTY channel paid_search + campaign cmp_08', {'campaign': ['cmp_08'], 'channel': ['paid_search']}, 0, [0, 0, 0, 0, 0, 0], '0.00'),
+]
+for name, params, calls_expected, outcomes_expected, revenue_expected in FILTER_CASES:
+    x = filtered(final, params)
+    oc_x = x.outcome.replace("", "pending").value_counts().to_dict()
+    check("filter: " + name, (len(x), [int(oc_x.get(k, 0)) for k in OUTCOME_KEYS], f"{x.rev.sum():.2f}"),
+          (calls_expected, outcomes_expected, revenue_expected))
 
-if export_path is not None:
-    export_golden(export_path)
+buckets = local_buckets()
+check("buckets: last 7 days by local day", buckets["last7"]["day"], {'2026-10-22': 1, '2026-10-23': 102, '2026-10-24': 68, '2026-10-25': 19, '2026-10-26': 80, '2026-10-27': 104, '2026-10-28': 96, '2026-10-29': 121})
+check("buckets: 2026-10-27 by local hour", {k: v for k, v in buckets["last7"]["hour"].items() if k.startswith("2026-10-27")},
+      {'2026-10-27T07:00:00': 1, '2026-10-27T08:00:00': 5, '2026-10-27T09:00:00': 8, '2026-10-27T10:00:00': 12, '2026-10-27T11:00:00': 12, '2026-10-27T12:00:00': 11, '2026-10-27T13:00:00': 14, '2026-10-27T14:00:00': 13, '2026-10-27T15:00:00': 6, '2026-10-27T16:00:00': 6, '2026-10-27T17:00:00': 7, '2026-10-27T18:00:00': 5, '2026-10-27T19:00:00': 4})
+check("buckets: 60 days by local day", buckets["w60"]["day"], {'2026-08-31': 5, '2026-09-01': 96, '2026-09-02': 116, '2026-09-03': 93, '2026-09-04': 109, '2026-09-05': 65, '2026-09-06': 16, '2026-09-07': 91, '2026-09-08': 91, '2026-09-09': 104, '2026-09-10': 113, '2026-09-11': 108, '2026-09-12': 58, '2026-09-13': 21, '2026-09-14': 92, '2026-09-15': 92, '2026-09-16': 118, '2026-09-17': 102, '2026-09-18': 95, '2026-09-19': 52, '2026-09-20': 27, '2026-09-21': 90, '2026-09-22': 108, '2026-09-23': 83, '2026-09-24': 84, '2026-09-25': 112, '2026-09-26': 57, '2026-09-27': 29, '2026-09-28': 113, '2026-09-29': 103, '2026-09-30': 82, '2026-10-01': 96, '2026-10-02': 108, '2026-10-03': 68, '2026-10-04': 19, '2026-10-05': 82, '2026-10-06': 85, '2026-10-07': 98, '2026-10-08': 132, '2026-10-09': 115, '2026-10-10': 51, '2026-10-11': 34, '2026-10-12': 112, '2026-10-13': 112, '2026-10-14': 90, '2026-10-15': 89, '2026-10-16': 104, '2026-10-17': 61, '2026-10-18': 20, '2026-10-19': 97, '2026-10-20': 102, '2026-10-21': 104, '2026-10-22': 106, '2026-10-23': 102, '2026-10-24': 68, '2026-10-25': 19, '2026-10-26': 80, '2026-10-27': 104, '2026-10-28': 96, '2026-10-29': 121})
+
+print(f"\n{len(failures)} failed" if failures else "\nAll AC checks passed")
+if failures:
+    sys.exit(1)

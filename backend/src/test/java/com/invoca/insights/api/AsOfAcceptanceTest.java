@@ -1,6 +1,7 @@
 package com.invoca.insights.api;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -26,6 +27,7 @@ class AsOfAcceptanceTest {
 
     @Autowired MockMvc mvc;
     @Autowired CallStateRepository repo;
+    @Autowired org.springframework.jdbc.core.JdbcTemplate jdbc;
 
     private JsonNode dashboard(String asOf) throws Exception {
         String body = mvc.perform(get("/api/dashboard").param("asOf", asOf)).andExpect(status().isOk())
@@ -71,6 +73,30 @@ class AsOfAcceptanceTest {
         mvc.perform(get("/api/dashboard").param("asOf", "2000-01-01T00:00:00Z"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.kpis.calls").value(0))
                 .andExpect(jsonPath("$.kpis.answerRate").doesNotExist());
+    }
+
+    @Test
+    void ac_01_6_noDoubleCountOnTheSixHourGrid() throws Exception {
+        // Every 6 hours from the earliest update to the latest (inclusive): the total is the number of distinct calls with a
+        // version at or before that instant, and the channel rows add up to it, so no call is counted twice or dropped.
+        Instant end = repo.maxUpdatedAt();
+        int checked = 0;
+        for (Instant t = repo.minUpdatedAt(); !t.isAfter(end); t = t.plusSeconds(6 * 3600)) {
+            checked += checkInstant(t);
+        }
+        checked += checkInstant(end);
+        assertTrue(checked >= 248);
+    }
+
+    private int checkInstant(Instant t) throws Exception {
+        JsonNode d = dashboard(t.toString());
+        int distinct = jdbc.queryForObject("SELECT COUNT(DISTINCT call_id) FROM call_versions WHERE updated_at <= ?",
+                Integer.class, java.time.OffsetDateTime.ofInstant(t, java.time.ZoneOffset.UTC));
+        assertEquals(distinct, d.get("kpis").get("calls").asInt(), "calls at " + t);
+        int channelSum = 0;
+        for (JsonNode ch : d.get("channels")) channelSum += ch.get("calls").asInt();
+        assertEquals(distinct, channelSum, "channel rows at " + t);
+        return 1;
     }
 
     @Test

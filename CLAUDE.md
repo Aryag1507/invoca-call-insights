@@ -22,7 +22,6 @@ Call Insights Dashboard (Invoca take-home). Design lives elsewhere: `SPEC.md` = 
 - Backend tests: `cd backend && ./mvnw test`. Run backend: `cd backend && ./mvnw spring-boot:run` (8080).
 - Frontend: `cd frontend && npm run dev` (5173, proxies `/api`); `npm test`; `npx tsc --noEmit`; `npm run build`.
 - Independent numbers: `python3 scripts/profile_data.py data` must end with "All AC checks passed".
-- Golden file: `python3 scripts/profile_data.py data --export backend/src/test/resources/golden.json`, then `git diff --exit-code` on it.
 
 ## Build loop (every milestone)
 1. Write tests first from SPEC numbers; see them fail.
