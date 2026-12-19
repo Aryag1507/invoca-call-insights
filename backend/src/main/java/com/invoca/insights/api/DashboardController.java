@@ -5,6 +5,8 @@ import com.invoca.insights.metrics.Metrics;
 import com.invoca.insights.store.CallFilter;
 import com.invoca.insights.store.CallStateRepository;
 import com.invoca.insights.store.CatalogRepository;
+import com.invoca.insights.store.FeedEvent;
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.DateTimeException;
@@ -22,8 +24,8 @@ import org.springframework.web.bind.annotation.RestController;
  * {@code GET /api/dashboard}: one consistent snapshot of the dashboard at a single clock instant. Every number comes from
  * the same filtered current-state rows, so no panel can disagree with another. Parameters (all optional):
  * {@code asOf}, {@code from} (inclusive) and {@code to} (exclusive) call start instants, repeatable {@code channel},
- * {@code campaign} (an id or {@code unattributed}) and {@code outcome} (an outcome or {@code pending}), and
- * {@code granularity} ({@code hour} or {@code day}).
+ * {@code campaign} (an id or {@code unattributed}) and {@code outcome} (an outcome or {@code pending}),
+ * {@code granularity} ({@code hour} or {@code day}), and {@code feedLimit} (1 to 200, default 50).
  */
 @RestController
 public class DashboardController {
@@ -43,9 +45,18 @@ public class DashboardController {
      * @param kpis       headline figures over every call in scope
      * @param channels   per-channel outcome counts and campaign rows, largest channel first
      * @param timeseries calls per local-time bucket
+     * @param feed       the newest activity events, newest first
      */
     public record Dashboard(Instant asOf, Range range, Metrics.Kpis kpis, List<Metrics.ChannelRow> channels,
-                            Metrics.Timeseries timeseries) {}
+                            Metrics.Timeseries timeseries, List<FeedRow> feed) {}
+
+    /**
+     * One activity-feed row. Times are UTC instants; the client shows them in the office's {@code timezone}. Outcome,
+     * revenue and the rest are the call's current state; {@code outcome} is {@code "pending"} when unknown.
+     */
+    public record FeedRow(String type, Instant eventTime, String callId, Instant startedAt, int durationSeconds,
+                          String locationId, String officeName, String timezone, String channel, String campaignId,
+                          String campaignName, String outcome, BigDecimal revenueUsd) {}
 
     private final CallStateRepository calls;
     private final CatalogRepository catalog;
@@ -59,7 +70,7 @@ public class DashboardController {
     /**
      * Computes the dashboard at {@code asOf} for the calls that match every filter.
      *
-     * @throws BadRequestException (mapped to HTTP 400) for an unrepresentable instant, {@code from} after {@code to}, or an
+     * @throws BadRequestException (mapped to HTTP 400) for an unrepresentable instant, {@code from} after {@code to}, a {@code feedLimit} outside 1 to 200, or an
      *                             unknown outcome, channel, campaign or granularity
      */
     @GetMapping("/api/dashboard")
@@ -69,7 +80,8 @@ public class DashboardController {
                                @RequestParam(name = "channel", required = false) List<String> channels,
                                @RequestParam(name = "campaign", required = false) List<String> campaignIds,
                                @RequestParam(name = "outcome", required = false) List<String> outcomes,
-                               @RequestParam(name = "granularity", defaultValue = "hour") String granularityText) {
+                               @RequestParam(name = "granularity", defaultValue = "hour") String granularityText,
+                               @RequestParam(name = "feedLimit", defaultValue = "50") String feedLimitText) {
         Instant asOf = asOfText == null ? calls.maxUpdatedAt() : parseInstant("asOf", asOfText);
         Instant from = fromText == null ? null : parseInstant("from", fromText);
         Instant to = toText == null ? null : parseInstant("to", toText);
@@ -84,18 +96,45 @@ public class DashboardController {
                 CallFilter.UNATTRIBUTED));
         requireKnown("outcome", outcomeFilter, Metrics.OUTCOMES);
         Metrics.Granularity granularity = parseGranularity(granularityText);
+        int feedLimit = parseFeedLimit(feedLimitText);
 
-        List<CallState> state = calls.currentState(asOf,
-                new CallFilter(from, to, channelFilter, campaignFilter, outcomeFilter));
+        CallFilter filter = new CallFilter(from, to, channelFilter, campaignFilter, outcomeFilter);
+        List<CallState> state = calls.currentState(asOf, filter);
         // Only campaigns the filters select can appear in the drill-down, even as "No calls" rows.
         List<Metrics.CampaignInfo> campaigns = catalogCampaigns.stream()
                 .filter(c -> channelFilter.isEmpty() || channelFilter.contains(c.channel()))
                 .filter(c -> campaignFilter.isEmpty() || campaignFilter.contains(c.id()))
                 .map(c -> new Metrics.CampaignInfo(c.id(), c.name(), c.channel())).toList();
+        List<CatalogRepository.Location> locations = catalog.locations();
         Map<String, ZoneId> zones = new HashMap<>();
-        catalog.locations().forEach(l -> zones.put(l.id(), ZoneId.of(l.timezone())));
+        locations.forEach(l -> zones.put(l.id(), ZoneId.of(l.timezone())));
         return new Dashboard(asOf, new Range(from, to), Metrics.kpis(state), Metrics.byChannel(state, campaigns),
-                Metrics.volume(state, granularity, zones, from, to, calls.minStartedAt(), calls.maxStartedAt(), asOf));
+                Metrics.volume(state, granularity, zones, from, to, calls.minStartedAt(), calls.maxStartedAt(), asOf),
+                feedRows(calls.feed(asOf, filter, feedLimit), locations, catalogCampaigns));
+    }
+
+    /** Adds the office and campaign names to raw feed events. */
+    private static List<FeedRow> feedRows(List<FeedEvent> events, List<CatalogRepository.Location> locations,
+                                          List<CatalogRepository.Campaign> campaigns) {
+        Map<String, CatalogRepository.Location> office = new HashMap<>();
+        locations.forEach(l -> office.put(l.id(), l));
+        Map<String, String> campaignName = new HashMap<>();
+        campaigns.forEach(c -> campaignName.put(c.id(), c.name()));
+        return events.stream().map(e -> new FeedRow(e.type(), e.eventTime(), e.callId(), e.startedAt(), e.durationSeconds(),
+                e.locationId(), office.get(e.locationId()).name(), office.get(e.locationId()).timezone(), e.channel(),
+                e.campaignId(), e.campaignId() == null ? null : campaignName.get(e.campaignId()),
+                e.outcome() == null ? "pending" : e.outcome(), e.revenue())).toList();
+    }
+
+    /** The feed length, 1 to 200; anything else is a client error. */
+    private static int parseFeedLimit(String text) {
+        try {
+            int n = Integer.parseInt(text);
+            if (n >= 1 && n <= 200) return n;
+        } catch (NumberFormatException ignored) {
+            // falls through to the error below
+        }
+        throw new BadRequestException("feedLimit must be a whole number from 1 to 200, got: " + text);
     }
 
     private static List<String> concat(List<String> values, String extra) {

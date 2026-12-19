@@ -38,6 +38,14 @@ class EventFlagsTest {
     }
 
     @Test
+    void theResolutionIsTheFirstVersionWithAnOutcomeNotALaterOne() {
+        // c_000446: pending, then not_qualified at 05:42:26Z, then not_qualified again at 08:03:26Z. Six calls look like this.
+        assertEquals("2026-09-27T05:42:26Z", jdbc.queryForObject(
+                "SELECT FORMATDATETIME(updated_at AT TIME ZONE 'UTC', 'yyyy-MM-dd''T''HH:mm:ss''Z''') FROM call_versions "
+                        + "WHERE call_id = 'c_000446' AND is_resolution_version", String.class));
+    }
+
+    @Test
     void c000021ResolvesAtItsBookedVersion() {
         assertEquals("2026-10-10T18:55:34Z", jdbc.queryForObject(
                 "SELECT FORMATDATETIME(updated_at AT TIME ZONE 'UTC', 'yyyy-MM-dd''T''HH:mm:ss''Z''') FROM call_versions "

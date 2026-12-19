@@ -86,7 +86,7 @@ class DataValidatorTest {
 
     @Test
     void everyFixedFieldChangingAcrossVersionsFails() {
-        // Each of the ten fields in PLAN section 2, corrupted on its own in the later version.
+        // Each of the ten fixed fields, corrupted on its own in the later version.
         Map<String, Consumer<B>> corruptions = new java.util.LinkedHashMap<>();
         corruptions.put("started_at", b -> b.started = T0.plusSeconds(5));
         corruptions.put("ended_at", b -> b.ended = T0.plusSeconds(90));

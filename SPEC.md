@@ -83,7 +83,7 @@ Span: `started_at` 2026-09-01T00:39:12Z to 2026-10-30T02:22:51Z; `updated_at` ma
   - `cost per booking = spend / attributed bookings` (**primary**). `ROAS = attributed booked revenue / spend` (**secondary**).
   - Spend of $0, or zero bookings, gives **n/a**, never $0 or infinity.
 - **BR-9 Metric definitions** (current-state calls matching the filters): answer rate = answered / calls; booked rate = booked / calls; qualified-or-better rate = (booked + qualified_lead) / calls; outcome share = outcome calls / calls.
-- **BR-10 Activity feed.** The feed is a stream of **events**, newest first by event time (ties: later `updated_at`, then `call_id`). Event time is always the moment the system recorded the event (`updated_at`), so new events always arrive at the top as the clock advances. Two event types:
+- **BR-10 Activity feed.** The feed is a stream of **events**, newest first by event time. Events with the same time are ordered by `call_id`, highest first, then by event type (**Outcome resolved** before **Call received**). Event time is always the moment the system recorded the event (`updated_at`), so new events always arrive at the top as the clock advances. Two event types:
   - **Call received:** event time = `updated_at` of the call's first version, which is when the call exists as of the clock (BR-1): a median ~15s after the call ends, never more than 30s. The row also shows the call's `started_at`. It shows the call's current state (BR-1), so a pending call updates in place when its outcome resolves.
   - **Outcome resolved:** event time = `updated_at` of the first version with a non-empty outcome, and only for calls whose earlier visible version was pending. Calls whose first record already has an outcome produce no such event. The row shows the new outcome and any revenue.
   - Events obey the filters. Reality check on the data: 311 calls produce an outcome-resolved event; the other 4,689 do not.
@@ -136,7 +136,7 @@ Span: `started_at` 2026-09-01T00:39:12Z to 2026-10-30T02:22:51Z; `updated_at` ma
 
 ### REQ-07 Activity feed
 *Source: BR-10; F3.*
-- **AC-07.1** The feed shows events (BR-10) newest first by event time. Each row shows the event type (**Call received** or **Outcome resolved**), the local event time, the call's local start time, office, channel, campaign (or Unattributed), outcome (`pending` when unknown) and revenue. Call-received rows also show duration.
+- **AC-07.1** The feed shows events (BR-10) newest first by event time. Each row shows the event type (**Call received** or **Outcome resolved**), the local event time, the call's local start time, office, channel, campaign (or Unattributed), outcome (`pending` when unknown), revenue and the call ID (the key for finding the call in its source system). Call-received rows also show duration.
 - **AC-07.2** When the clock advances, new events appear without reloading. At `asOf` 2026-10-10T18:56:00Z the newest **Outcome resolved** event is `c_000021`: booked, **$179**, event time 2026-10-10T18:55:34Z. At `asOf` 2026-10-10T18:55:00Z that event is absent and `c_000021` is still pending.
 - **AC-07.3** Over the whole dataset there are **311** Outcome-resolved events, one per call that was first pending and later resolved, and none for calls whose first record already had an outcome. A call that resolves produces exactly one such event.
 - **AC-07.4** The feed obeys the filters (REQ-05): an event is shown only if its call matches the outcome, channel/campaign and date filters.
