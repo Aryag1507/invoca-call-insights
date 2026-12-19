@@ -19,7 +19,7 @@ import tools.jackson.databind.ObjectMapper;
 /** Acceptance tests on the real CSVs for the quality rates and the campaign drill-down, with literal expected numbers. */
 @SpringBootTest
 @AutoConfigureMockMvc
-class M3AcceptanceTest {
+class QualityRatesAndDrillDownAcceptanceTest {
 
     @Autowired MockMvc mvc;
     private static JsonNode finalState;

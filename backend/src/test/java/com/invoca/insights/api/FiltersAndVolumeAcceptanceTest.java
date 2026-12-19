@@ -22,7 +22,7 @@ import tools.jackson.databind.ObjectMapper;
 /** Filters and the volume series on the real CSVs, with literal expected numbers. */
 @SpringBootTest
 @AutoConfigureMockMvc
-class M4AcceptanceTest {
+class FiltersAndVolumeAcceptanceTest {
 
     @Autowired MockMvc mvc;
     @Autowired CallStateRepository repo;

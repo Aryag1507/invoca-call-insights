@@ -22,7 +22,7 @@ import tools.jackson.databind.ObjectMapper;
  */
 @SpringBootTest
 @AutoConfigureMockMvc
-class M6AcceptanceTest {
+class EfficiencyAcceptanceTest {
 
     private static final String[] W60 = {"from", "2026-09-01T00:00:00Z", "to", "2026-10-31T00:00:00Z"};
 

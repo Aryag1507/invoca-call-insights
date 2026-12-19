@@ -16,7 +16,7 @@ import org.springframework.test.web.servlet.MockMvc;
  */
 @SpringBootTest
 @AutoConfigureMockMvc
-class M1AcceptanceTest {
+class OutcomesByChannelAcceptanceTest {
 
     @Autowired MockMvc mvc;
 

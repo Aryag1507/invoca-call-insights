@@ -29,7 +29,7 @@ import tools.jackson.databind.ObjectMapper;
 /** The activity feed on the real CSVs: events, order, the c_000021 anchor, the 311 count, filters and the ordering rule. */
 @SpringBootTest
 @AutoConfigureMockMvc
-class M5AcceptanceTest {
+class ActivityFeedAcceptanceTest {
 
     private static final Instant FINAL = Instant.parse("2026-11-01T13:33:15Z");
     private static final List<String> OUTCOMES = List.of("booked", "qualified_lead", "not_qualified", "missed", "voicemail", "pending");
