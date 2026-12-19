@@ -5,8 +5,11 @@ import { cellValue, nextSort, sortRows, type SortKey, type SortState, type ViewM
 
 const OUTCOMES = Object.keys(OUTCOME_LABELS) as Outcome[];
 
-/** What the three efficiency columns are: the data holds a daily budget cap, not actual spend. */
-const ESTIMATE_NOTE = "Budget-based estimate: daily budget times the days in the selected range. Attributed calls only.";
+/**
+ * What the three efficiency columns are. The data holds a daily budget, not actual spend, so the figures assume each
+ * campaign spends all of it every day; bookings and revenue are the real part.
+ */
+const ESTIMATE_NOTE = "Budget-based estimate: assumes each campaign spends its full daily budget every day (daily budget times the days in the selected range). Attributed calls only. Bookings and revenue are real.";
 
 /** A column header that sorts the table when clicked. */
 function SortHeader({ label, sortKey, sort, onSort }: {
@@ -43,9 +46,10 @@ function StatCells({ row, mode }: { row: RowStats; mode: ViewMode }) {
 /**
  * Outcomes by channel. Each row shows the call total, a count (or percent of the row's calls) for all six outcome
  * states, pending included, then the booked rate beside the qualified-or-better rate, the two measures of which sources
- * bring in good calls, and booked revenue. The last three columns are a budget-based estimate of efficiency: spend, cost
- * per booking (the main figure) and ROAS beside it. With no budget both are n/a; with spend but no bookings, cost per
- * booking is n/a and ROAS is 0.00x.
+ * bring in good calls, and booked revenue. The last three columns are a budget-based estimate of efficiency, named "at
+ * full budget" in their headers because they assume the whole daily budget is spent: spend, cost per booking (the main
+ * figure) and ROAS beside it. With no budget both are n/a; with spend but no bookings, cost per booking is n/a and ROAS
+ * is 0.00x.
  *
  * Clicking a channel expands its campaigns, with an "Unattributed" row for calls that have no campaign. A channel or
  * campaign with no calls stays listed, muted and labelled "No calls", so it never looks like it is missing. The call
@@ -75,8 +79,10 @@ export function ChannelOutcomes({ channels }: { channels: ChannelRow[] }) {
         </div>
       </div>
       <p className="hint" id="efficiency-note">
-        Spend, cost per booking and ROAS are a budget-based estimate: daily budget × days in the range, counting calls with a
-        campaign only. With no budget they show n/a; with no bookings, cost per booking shows n/a and ROAS shows 0.00x.
+        Budget-based estimate: spend assumes each campaign uses its full daily budget every day (daily budget × days in the
+        range, counting calls with a campaign only). Bookings and revenue are real. Comparing campaigns assumes they use the
+        same share of their budget. With no budget these show n/a; with no bookings, cost per booking shows n/a and ROAS
+        shows 0.00x.
       </p>
       <div className="table-scroll" role="region" aria-label="Outcomes by channel table" tabIndex={0}>
         <table className="outcomes" aria-describedby="efficiency-note">
@@ -91,9 +97,9 @@ export function ChannelOutcomes({ channels }: { channels: ChannelRow[] }) {
               <SortHeader label="Qualified-or-better rate" sortKey="qualifiedOrBetterRate" sort={sort}
                 onSort={(k) => setSort(nextSort(sort, k))} />
               <th scope="col" className="num">Booked revenue</th>
-              <th scope="col" className="num" title={ESTIMATE_NOTE}>Spend (est.)</th>
-              <th scope="col" className="num" title={ESTIMATE_NOTE}>Cost per booking (est.)</th>
-              <th scope="col" className="num secondary" title={ESTIMATE_NOTE}>ROAS (est.)</th>
+              <th scope="col" className="num" title={ESTIMATE_NOTE}>Spend at full budget</th>
+              <th scope="col" className="num" title={ESTIMATE_NOTE}>Cost per booking at full budget</th>
+              <th scope="col" className="num secondary" title={ESTIMATE_NOTE}>ROAS at full budget</th>
             </tr>
           </thead>
           <tbody>

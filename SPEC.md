@@ -78,7 +78,7 @@ Span: `started_at` 2026-09-01T00:39:12Z to 2026-10-30T02:22:51Z; `updated_at` ma
 - **BR-6 Clock.** Every number on screen is computed as of one clock instant. The default is the dataset's latest `updated_at` (final state). Moving the clock forward makes new calls and late outcomes appear; pausing is the static view.
 - **BR-7 Time.** The date-range filter applies to the call's `started_at` instant. Hourly and daily views bucket each call by its **own office's local time** (IANA zone rules, no fixed offsets) and are labeled "local time".
 - **BR-8 Efficiency.**
-  - `spend = daily_budget_usd x window length in days`, where the window ends at `min(to, asOf)`. It is a budget-based estimate and is labeled so.
+  - `spend = daily_budget_usd x window length in days`, where the window ends at `min(to, asOf)`. It assumes each campaign spends its full daily budget every day, so it is a budget-based estimate and is labeled so. Bookings and revenue are real; only the cost side is modelled.
   - `cost per booking = spend / attributed bookings` (**primary**). `ROAS = attributed booked revenue / spend` (**secondary**).
   - Spend of $0 gives **n/a** for both figures (there is nothing to divide by). Zero bookings gives **n/a** for cost per booking, and a ROAS of 0.00x when there is spend. Neither is ever infinity.
 - **BR-9 Metric definitions** (current-state calls matching the filters): answer rate = answered / calls; booked rate = booked / calls; qualified-or-better rate = (booked + qualified_lead) / calls; outcome share = outcome calls / calls.
@@ -154,7 +154,7 @@ Span: `started_at` 2026-09-01T00:39:12Z to 2026-10-30T02:22:51Z; `updated_at` ma
 
 ### REQ-10 Cost per booking and ROAS
 *Source: BR-8; F10.*
-- **AC-10.1** Cost per booking is the primary figure, with ROAS shown beside it as secondary. Both are labeled "budget-based estimate".
+- **AC-10.1** Cost per booking is the primary figure, with ROAS shown beside it as secondary. The headers read "Spend at full budget", "Cost per booking at full budget" and "ROAS at full budget", and a note and the header hover text call them a "budget-based estimate" that assumes each campaign spends its full daily budget every day.
 - **AC-10.2** In W60 (60 days): `cmp_11` Referral - Review Sites costs **$34.78** per booking (ROAS 9.86); `cmp_07` Display - Retargeting costs **$257.14** (ROAS 1.37).
 - **AC-10.3** In W60 at channel level (attributed calls only): referral **$39.13** (ROAS 9.07); paid_search **$106.91** (3.31); social **$133.33** (2.72); display **$234.15** (1.70).
 - **AC-10.4** `cmp_08`, `cmp_09`, and the organic and direct channels show **n/a**, not $0 or infinity.

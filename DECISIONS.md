@@ -34,8 +34,8 @@ Instead of filtering on the state at each event's own version, which would show 
 **D-10 "Unattributed" is its own row, in channel totals, out of efficiency**
 Instead of dropping calls with no campaign. Dropping them would under-report revenue by 3.5% ($15,138 of $432,894). They have no budget, so they can't have a cost per booking.
 
-**D-11 Cost per booking is primary, ROAS secondary, both labeled "budget-based estimate"**
-Instead of ROAS only or "actual spend" (we don't have it). The data holds a daily budget cap, not spend, so spend = budget x days in the window. Zero spend or zero bookings shows n/a, never $0 or infinity. Revisit when real spend data exists.
+**D-11 Cost per booking is primary, ROAS secondary, both labeled "at full budget" and "budget-based estimate"**
+Instead of ROAS only or "actual spend" (we don't have it). The data holds a daily budget, not spend, so spend = budget x days in the window, which assumes each campaign spends its full budget every day. Bookings and revenue are real; only the cost side is modelled, so the headers say "at full budget" (a bare "est." tag did not say which way the error runs) and a note adds that comparing campaigns assumes a similar share of budget used. Cost per booking is n/a with no spend or no bookings. ROAS is n/a with no spend and 0.00x with spend but no bookings. Never $0 or infinity. Revisit when real spend data exists.
 
 **D-12 Numbers are cross-checked by an independent script, not just by app tests**
 Instead of tests that only re-run the app's own logic. `scripts/profile_data.py` (pandas, raw CSVs, no app code) asserts every AC number, plus the filter combinations and local-time buckets that the Java tests also hard-code, so the numbers can be re-derived at any time. A few anchors were checked by hand in the raw rows (`c_000021`: pending 2026-10-07T22:23:33Z, then booked $179.00 at 2026-10-10T18:55:34Z). Limit: the script and the app share our reading of the rules.

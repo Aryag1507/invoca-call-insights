@@ -36,7 +36,7 @@ Repo layout: `backend/` (single Maven module), `frontend/`, `data/` (never modif
 **Conventions (moved here from CLAUDE.md).**
 - Current state is the latest version per call with `updated_at <= asOf` (ties by `row_seq`); history is never dropped (BR-1). An empty outcome is "pending", never imputed, and counts in every denominator (BR-2).
 - Money is `BigDecimal`. Time is `java.time` with IANA zones, never fixed offsets. Instants are bound as `Instant`/`OffsetDateTime`.
-- `null` means n/a: zero spend or zero bookings gives n/a, never 0 or infinity. Label spend "budget-based estimate", revenue "booked revenue", chart time axes "local time".
+- `null` means n/a: zero spend gives n/a for cost per booking and ROAS, zero bookings gives n/a for cost per booking, and ROAS is 0.00x with spend but no bookings. Never infinity. Label the efficiency columns "at full budget" with a "budget-based estimate" note, revenue "booked revenue", chart time axes "local time".
 - Every panel goes through the one shared filter path; no panel computes its own filter.
 - `metrics` stays pure (no Spring, no DB). Plain `JdbcTemplate`, no JPA. Frontend: no state library, no router. Load the dataviz skill before building charts.
 
@@ -135,7 +135,7 @@ Test names are for the `A`, `U`, `V` layers; `M` = manual checklist item.
 | 09.1 | M3 | A `campaignsSumToChannel` |
 | 09.2 | M3 | A `ac_09_2_unattributed` (144 / 42 / 73 / $15,138) |
 | 09.3 | M3, M6 | A in channel totals; U `unattributedExcludedFromEfficiency` |
-| 10.1 | M6 | V `efficiencyLabelsSayBudgetBasedEstimate`; M |
+| 10.1 | M6 | V `efficiencyLabelsSayBudgetBasedEstimate` (headers "at full budget" and the note), hover text test; M |
 | 10.2 | M6 | A `ac_10_2_campaignEfficiencyW60` (34.78 / 9.86; 257.14 / 1.37) |
 | 10.3 | M6 | A `ac_10_3_channelEfficiencyW60` |
 | 10.4 | M6 | A `zeroBudgetCampaignsAndOrganicDirectChannelsAreNull`; V renders "n/a" |
