@@ -75,7 +75,7 @@ SQL selects and filters rows. Java does the arithmetic. One filter path feeds ev
 
 ### Data model
 
-Three tables: `call_versions`, `campaigns`, `locations`. `call_versions` keeps every version of every call. A call's outcome and revenue arrive 24 to 72 hours after it starts, as later rows with a newer `updated_at`.
+Three tables: `call_versions`, `campaigns`, `locations`. `call_versions` keeps every version of every call. Most calls (93%) already have their outcome on the first row. For the other 352 it is empty at first: for 311 of them the outcome, and any revenue, arrives 24 to 72 hours after the call starts as a later row with a newer `updated_at`, and the other 41 never resolve.
 
 ## API contracts
 

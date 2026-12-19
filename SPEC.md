@@ -55,7 +55,7 @@ Span: `started_at` 2026-09-01T00:39:12Z to 2026-10-30T02:22:51Z; `updated_at` ma
 |---|---|---|
 | F1 | `calls.csv` is an **append-only event log** | 396 call_ids have 2 or 3 rows, which is 411 extra rows (+8.2%). Only `outcome`, `revenue_usd`, `updated_at` ever differ between versions. |
 | F2 | Raw counting inflates metrics | Raw: 1,222 booked, $438,616. Deduped: 1,204 booked, $432,894. |
-| F3 | Outcomes and revenue arrive late | Pending outcomes resolve 24h to 72h after the call starts (median ~48h). Revenue only goes empty to a value. No resolved outcome ever reverts or changes. |
+| F3 | Some outcomes and revenue arrive late | Pending outcomes resolve 24h to 72h after the call starts (median ~48h). Revenue only goes empty to a value. No resolved outcome ever reverts or changes. |
 | F4 | 41 calls (0.8%) are answered but **never resolved** | Spread across all weeks; oldest are 60 days old. |
 | F5 | File order is unreliable | For 13 calls the last file row is not the latest `updated_at`. |
 | F6 | Revenue only on `booked` | 1,204 of 1,204 booked have revenue ($89 to $900, median $299). No other outcome has any. |
