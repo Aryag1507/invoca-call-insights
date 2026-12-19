@@ -21,6 +21,10 @@ const dash = (asOf: string, calls = 1, granularity = "hour") => ({
   kpis: { calls, bookedCount: 0, answerRate: calls ? 1 : null, bookedRate: calls ? 0 : null, qualifiedOrBetterRate: calls ? 0 : null, bookedRevenue: 0 },
   channels: [],
   timeseries: { granularity, buckets: calls ? [{ start: "2026-10-01T07:00:00", calls, partial: false }] : [] },
+  // The newest event is stamped with the clock instant, so every clock move brings a new top row.
+  feed: calls ? [{ type: "call_received", eventTime: asOf, callId: `c_at_${asOf}`, startedAt: asOf, durationSeconds: 60,
+    locationId: "loc_01", officeName: "Northside Office", timezone: "America/New_York", channel: "paid_search",
+    campaignId: "cmp_01", campaignName: "Search - Brand", outcome: "pending", revenueUsd: null }] : [],
 });
 
 let failDashboard = false;
@@ -183,6 +187,7 @@ describe("filters and the volume chart", () => {
     expect(screen.queryByText("Total calls")).toBeNull();
     expect(screen.queryByText("Outcomes by channel")).toBeNull();
     expect(screen.queryByText("Calls over time")).toBeNull();
+    expect(screen.queryByText("Activity feed")).toBeNull();
   });
 
   it("Clear filters returns to the defaults", async () => {
@@ -221,6 +226,30 @@ describe("filters and the volume chart", () => {
     fireEvent.click(screen.getByRole("button", { name: "All time" })); // changing the range drops the manual choice
     await settle();
     expect(last().get("granularity")).toBe("day");
+  });
+
+  it("the feed shows below the other panels, and a clock move puts a new event on top without a reload", async () => {
+    render(<App />);
+    await settle();
+    const topCall = () => document.querySelector(".feed-scroll tbody tr")?.getAttribute("data-call");
+    const first = topCall();
+    expect(first).toBe(`c_at_${MAX}`);
+    const order = [...document.querySelectorAll("h2")].map((h) => h.textContent);
+    expect(order.indexOf("Activity feed")).toBeGreaterThan(order.indexOf("Outcomes by channel"));
+    fireEvent.change(screen.getByLabelText("Scrub the clock"), { target: { value: "100" } });
+    await settle();
+    expect(topCall()).not.toBe(first);
+    expect(topCall()).toMatch(/^c_at_2026-09-0/);
+  });
+
+  it("the feed rides on the same request as every other panel and uses the same filters", async () => {
+    render(<App />);
+    await settle();
+    fireEvent.change(screen.getByLabelText("Channel"), { target: { value: "social" } });
+    await settle();
+    expect(last().get("channel")).toBe("social");
+    expect(last().has("feedLimit")).toBe(false); // the server's default of 50 applies
+    expect(document.querySelector(".feed-scroll")).not.toBeNull();
   });
 
   it("the chart's table view lists every bucket and says which are partial", async () => {

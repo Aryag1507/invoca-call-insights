@@ -1,5 +1,6 @@
 import { useEffect, useReducer, useRef, useState } from "react";
 import type { Meta } from "./api";
+import { ActivityFeed } from "./ActivityFeed";
 import { ChannelOutcomes } from "./ChannelOutcomes";
 import { ClockBar } from "./ClockBar";
 import { FilterBar } from "./FilterBar";
@@ -99,6 +100,7 @@ function Dashboard({ meta }: { meta: Meta }) {
           <KpiStrip kpis={data.kpis} />
           <VolumeChart timeseries={data.timeseries} onGranularity={setGranularityChoice} />
           <ChannelOutcomes channels={data.channels} />
+          <ActivityFeed feed={data.feed} />
         </>
       )}
     </>

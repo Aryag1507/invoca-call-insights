@@ -48,3 +48,12 @@ summary { cursor: pointer; color: #374151; }
 table.compact th, table.compact td { padding: 4px 12px; }
 tr.empty > th, tr.empty > td { color: #6b7280; }
 tr.empty .expander { font-style: italic; color: #6b7280; }
+.feed-scroll { max-height: 560px; overflow: auto; border: 1px solid #e5e7eb; border-radius: 6px; background: #fff; }
+.feed-scroll thead th { position: sticky; top: 0; background: #fff; box-shadow: 0 1px 0 #e5e7eb; }
+.empty-note { color: #6b7280; }
+.feed-caption { margin: 0 0 6px; color: #6b7280; font-size: 0.85rem; }
+.feed-scroll:focus-visible { outline: 2px solid #2563eb; outline-offset: 2px; }
+.feed-scroll table { border: 0; font-size: 0.85rem; }
+.feed-scroll th, .feed-scroll td { padding: 4px 8px; }
+.feed-scroll td.t, .feed-scroll td.call-id, .feed-scroll td.num { white-space: nowrap; }
+.feed-scroll td.call-id { font-family: ui-monospace, Menlo, monospace; font-size: 0.8rem; color: #374151; }

@@ -41,3 +41,44 @@ export function formatMoney(usd: number | null): string {
 export function channelLabel(channel: string): string {
   return channel.replace(/_/g, " ").replace(/^\w/, (c) => c.toUpperCase());
 }
+
+const MONTHS_SHORT = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+const zoneFormatters = new Map<string, Intl.DateTimeFormat>();
+
+/** One formatter per zone: building them is the slow part, and a feed formats about a hundred times per tick. */
+function formatterFor(timeZone: string): Intl.DateTimeFormat {
+  let f = zoneFormatters.get(timeZone);
+  if (!f) {
+    f = new Intl.DateTimeFormat("en-US", {
+      timeZone, month: "numeric", day: "numeric", hour: "numeric", minute: "2-digit", second: "2-digit",
+      hour12: true, timeZoneName: "short",
+    });
+    zoneFormatters.set(timeZone, f);
+  }
+  return f;
+}
+
+/**
+ * An instant as wall-clock time in an IANA zone, such as `Oct 10, 11:55:34 AM PDT`. The zone abbreviation is included
+ * because the page mixes offices in different zones. The text is assembled from parts so it never contains the narrow
+ * no-break spaces some browsers put before AM/PM. An unknown zone or an unreadable instant shows the raw text rather than
+ * throwing, so one bad value cannot blank the whole page.
+ */
+export function formatLocalTime(iso: string, timeZone: string): string {
+  try {
+    const parts = formatterFor(timeZone).formatToParts(new Date(iso));
+    const get = (type: string) => parts.find((p) => p.type === type)?.value ?? "";
+    return `${MONTHS_SHORT[Number(get("month")) - 1]} ${get("day")}, ${get("hour")}:${get("minute")}:${get("second")} ${get("dayPeriod")} ${get("timeZoneName")}`;
+  } catch {
+    return iso;
+  }
+}
+
+/** Call length, `1m 37s`, `2m` or `5s`. */
+export function formatDuration(seconds: number): string {
+  const m = Math.floor(seconds / 60);
+  const s = seconds % 60;
+  if (m === 0) return `${s}s`;
+  return s === 0 ? `${m}m` : `${m}m ${s}s`;
+}

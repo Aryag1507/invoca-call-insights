@@ -47,12 +47,33 @@ export interface Timeseries {
   buckets: Bucket[];
 }
 
+/**
+ * One activity-feed event. Times are UTC instants, shown in the office's `timezone`. Outcome and revenue are the call's
+ * current state, and `outcome` is `pending` when unknown.
+ */
+export interface FeedRow {
+  type: "call_received" | "outcome_resolved";
+  eventTime: string;
+  callId: string;
+  startedAt: string;
+  durationSeconds: number;
+  locationId: string;
+  officeName: string;
+  timezone: string;
+  channel: string;
+  campaignId: string | null;
+  campaignName: string | null;
+  outcome: Outcome;
+  revenueUsd: number | null;
+}
+
 /** Response of `/api/dashboard`: figures for exactly one clock instant and one set of filters. */
 export interface Dashboard {
   asOf: string;
   kpis: Kpis;
   channels: ChannelRow[];
   timeseries: Timeseries;
+  feed: FeedRow[];
 }
 
 /** A catalog campaign, for the campaign filter. */
